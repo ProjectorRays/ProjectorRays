@@ -20,6 +20,7 @@ Options::Options() {
 	addCommand(kCmdDecompile, "decompile", "Unprotect a movie, cast, or directory thereof, and decompile its scripts.");
 	addStringOption(false, kCmdDecompile, "output", "Output path. Default is chosen based on the input path.", "path", 'o');
 	addOption(false, kCmdAll, "dump-scripts", "Dump scripts.");
+	addOption(false, kCmdDecompile, "show-bytes", "Show the bytes of each instruction in the .lasm files written by --dump-scripts.");
 
 	addEnumOption(false, kCmdDecompile, "syntax", "Lingo syntax of decompiled scripts in Director 7 and later (default: dot). Options are:", "name", {{"dot", kSyntaxDot, "Dot syntax, e.g. sprite(1).locH"}, {"verbose", kSyntaxVerbose, "Verbose syntax, e.g. the locH of sprite 1"}});
 

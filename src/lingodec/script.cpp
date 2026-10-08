@@ -180,7 +180,7 @@ std::string Script::scriptText(const char *lineEnding, bool dotSyntax) const {
 	return code.str();
 }
 
-void Script::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) const {
+void Script::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax, bool showBytes) const {
 	size_t origSize = code.size();
 	writeVarDeclarations(code);
 	if (isFactory()) {
@@ -194,19 +194,19 @@ void Script::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) const {
 		if ((!isFactory() || i > 0) && code.size() != origSize) {
 			code.writeLine();
 		}
-		handlers[i]->writeBytecodeText(code, dotSyntax);
+		handlers[i]->writeBytecodeText(code, dotSyntax, showBytes);
 	}
 	for (auto factory : factories) {
 		if (code.size() != origSize) {
 			code.writeLine();
 		}
-		factory->writeBytecodeText(code, dotSyntax);
+		factory->writeBytecodeText(code, dotSyntax, showBytes);
 	}
 }
 
-std::string Script::bytecodeText(const char *lineEnding, bool dotSyntax) const {
+std::string Script::bytecodeText(const char *lineEnding, bool dotSyntax, bool showBytes) const {
 	Common::CodeWriter code(lineEnding);
-	writeBytecodeText(code, dotSyntax);
+	writeBytecodeText(code, dotSyntax, showBytes);
 	return code.str();
 }
 

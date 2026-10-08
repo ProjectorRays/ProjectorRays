@@ -87,8 +87,8 @@ struct Script {
 	void writeVarDeclarations(Common::CodeWriter &code) const;
 	void writeScriptText(Common::CodeWriter &code, bool dotSyntax) const;
 	std::string scriptText(const char *lineEnding, bool dotSyntax) const;
-	void writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) const;
-	std::string bytecodeText(const char *lineEnding, bool dotSyntax) const;
+	void writeBytecodeText(Common::CodeWriter &code, bool dotSyntax, bool showBytes = false) const;
+	std::string bytecodeText(const char *lineEnding, bool dotSyntax, bool showBytes = false) const;
 
 	bool isFactory() const;
 };

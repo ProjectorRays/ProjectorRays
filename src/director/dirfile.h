@@ -54,6 +54,7 @@ public:
 	std::string fverVersionString;
 	unsigned int version;
 	bool dotSyntax;
+	bool showBytes = false;
 	uint32_t codec;
 	bool afterburned;
 

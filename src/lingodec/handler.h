@@ -88,7 +88,7 @@ struct Handler {
 	BytecodeTag identifyLoop(uint32_t startIndex, uint32_t endIndex);
 	void parse();
 	uint32_t translateBytecode(Bytecode &bytecode, uint32_t index);
-	void writeBytecodeText(Common::CodeWriter &code, bool dotSyntax);
+	void writeBytecodeText(Common::CodeWriter &code, bool dotSyntax, bool showBytes = false);
 };
 
 /* Bytecode */
@@ -101,9 +101,10 @@ struct Bytecode {
 	BytecodeTag tag;
 	uint32_t ownerLoop;
 	std::shared_ptr<Node> translation;
+	std::vector<uint8_t> bytes;
 
-	Bytecode(uint8_t op, int32_t o, uint32_t p)
-		: opID(op), obj(o), pos(p), tag(kTagNone), ownerLoop(UINT32_MAX) {
+	Bytecode(uint8_t op, int32_t o, uint32_t p, std::vector<uint8_t> bytes)
+		: opID(op), obj(o), pos(p), tag(kTagNone), ownerLoop(UINT32_MAX), bytes(std::move(bytes)) {
 		opcode = static_cast<OpCode>(op >= 0x40 ? 0x40 + op % 0x40 : op);
 	}
 };

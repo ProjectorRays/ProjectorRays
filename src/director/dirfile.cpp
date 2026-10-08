@@ -799,7 +799,7 @@ void DirectorFile::dumpScripts(fs::path castsDir) {
 
 			std::string fileName = IO::cleanFileName(scriptType + " " + id);
 			IO::writeFile(castDir / (fileName + ".ls"), it->second->scriptText(IO::kPlatformLineEnding, dotSyntax));
-			IO::writeFile(castDir / (fileName + ".lasm"), it->second->bytecodeText(IO::kPlatformLineEnding, dotSyntax));
+			IO::writeFile(castDir / (fileName + ".lasm"), it->second->bytecodeText(IO::kPlatformLineEnding, dotSyntax, showBytes));
 		}
 	}
 }

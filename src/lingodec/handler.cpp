@@ -72,7 +72,8 @@ void Handler::readData(Common::ReadStream &stream) {
 				obj = stream.readUint8();
 			}
 		}
-		Bytecode bytecode(op, obj, pos);
+		size_t end = stream.pos();
+		Bytecode bytecode(op, obj, pos, { stream.data() + pos + compiledOffset, stream.data() + end });
 		bytecodeArray.push_back(bytecode);
 		bytecodePosMap[pos] = bytecodeArray.size() - 1;
 	}
@@ -1264,7 +1265,9 @@ std::string posToString(int32_t pos) {
 	return ss.str();
 }
 
-void Handler::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) {
+void Handler::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax, bool showBytes) {
+	const size_t bytesWidth = 16; // up to 5 bytes, plus a gap
+	const size_t translationColumn = showBytes ? 49 + bytesWidth : 49;
 	bool isMethod = script->isFactory();
 
 	if (!isGenericEvent) {
@@ -1288,6 +1291,14 @@ void Handler::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) {
 	for (auto &bytecode : bytecodeArray) {
 		code.write(posToString(bytecode.pos));
 		code.write(" ");
+		if (showBytes) {
+			std::string bytesText;
+			for (auto byte : bytecode.bytes) {
+				bytesText += (boost::format("%02X ") % (int)byte).str();
+			}
+			bytesText.resize(bytesWidth, ' ');
+			code.write(bytesText);
+		}
 		code.write(StandardNames::getOpcodeName(bytecode.opID));
 		switch (bytecode.opcode) {
 		case kOpJmp:
@@ -1312,7 +1323,7 @@ void Handler::writeBytecodeText(Common::CodeWriter &code, bool dotSyntax) {
 		}
 		if (bytecode.translation) {
 			code.write(" ...");
-			while (code.lineWidth() < 49) {
+			while (code.lineWidth() < translationColumn) {
 				code.write(".");
 			}
 			code.write(" ");

@@ -95,6 +95,7 @@ bool processFile(fs::path input, IO::Options &options, bool outputIsDirectory) {
 			dir->config->unprotect();
 			if (options.hasOption("syntax") && version >= 700)
 				dir->dotSyntax = options.enumValue("syntax") == IO::kSyntaxDot;
+			dir->showBytes = options.hasOption("show-bytes");
 			dir->parseScripts();
 			if (options.hasOption("dump-scripts")) {
 				dir->dumpScripts(castsOutput);
