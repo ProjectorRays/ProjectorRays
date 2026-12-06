@@ -41,6 +41,10 @@ class VariantTests(unittest.TestCase):
             parse_variant("d6-win-dot")
         with self.assertRaises(ValueError):
             parse_variant("d6.5-win-dot")
+        with self.assertRaises(ValueError):
+            parse_variant("d4.0.4-mac-dot")
+        self.assertEqual(parse_variant("d4.0.4-mac-verbose"),
+                         Variant("d4.0.4", "mac", "verbose"))
         self.assertEqual(parse_variant("d7-win-dot"), Variant("d7", "win", "dot"))
 
     def test_rejects_malformed(self):
@@ -50,6 +54,8 @@ class VariantTests(unittest.TestCase):
 
     def test_version_order(self):
         self.assertLess(version_index("d4"), version_index("d8.5"))
+        self.assertLess(version_index("d4"), version_index("d4.0.4"))
+        self.assertLess(version_index("d4.0.4"), version_index("d5"))
         self.assertLess(version_index("d6"), version_index("d6.5"))
         self.assertLess(version_index("d6.5"), version_index("d7"))
         self.assertLess(version_index("d8.5"), version_index("d9"))
