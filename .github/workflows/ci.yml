@@ -45,6 +45,17 @@ jobs:
       - name: Build
         run: |
           cmake --build build
+      - name: Check executable is self-contained
+        run: |
+          # Users get a single .exe, so it may only depend on DLLs that ship
+          # with Windows. Add to this list only for genuine system DLLs.
+          dlls=$(objdump -p build/projectorrays.exe | sed -n 's/^\s*DLL Name: //p')
+          echo "$dlls"
+          bad=$(echo "$dlls" | grep -viE '^(kernel32|msvcrt|shlwapi|advapi32|user32|shell32|ole32|ws2_32)\.dll$|^api-ms-win-' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::projectorrays.exe depends on non-system DLLs: $(echo $bad)"
+            exit 1
+          fi
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:

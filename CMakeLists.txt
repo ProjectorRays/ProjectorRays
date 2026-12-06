@@ -17,6 +17,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Dependencies
 
+if(MINGW)
+	# The Windows .exe must be self-contained. MSYS2 installs both static
+	# libraries (libz.a) and DLL import libraries (libz.dll.a); only accept
+	# the static ones. (Linker -static doesn't help, because CMake passes
+	# the full path of the library it found.)
+	set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+	set(ZLIB_USE_STATIC_LIBS ON)
+endif()
+
 # Only header-only Boost libraries are used. If Boost's CMake package files
 # aren't available (e.g. when cross-compiling), fall back to the headers.
 find_package(Boost 1.72 QUIET CONFIG)
