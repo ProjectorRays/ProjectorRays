@@ -6,7 +6,4 @@
 *.lasm
 *.ls
 
-fontmaps/*.h
-*.o
-/projectorrays
-/projectorrays.exe
+/build*/

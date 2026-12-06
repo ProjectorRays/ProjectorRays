@@ -26,9 +26,16 @@ To use ProjectorRays on the command line, run `projectorrays-0.2.0.exe decompile
 
 ### *nix
 
-Install Boost 1.72.0 or later, mpg123, and zlib. Run `make` to build.
+Install CMake 3.21 or later, Ninja (optional), Boost 1.72.0 or later, mpg123, and zlib. Then build:
 
-To use it, run `./projectorrays decompile <input path>`. The input can be either a movie/cast file or a directory containing multiple of them. ProjectorRays will create an unprotected/decompressed version of the input file(s) with the source code restored. The outputted file(s) can then be opened in Director.
+```
+cmake -B build -G Ninja
+cmake --build build
+```
+
+This produces an optimized build at `build/projectorrays`. For a debug build with AddressSanitizer, configure a separate build directory with `-DCMAKE_BUILD_TYPE=Debug -DPROJECTORRAYS_ASAN=ON`.
+
+To use it, run `./build/projectorrays decompile <input path>`. The input can be either a movie/cast file or a directory containing multiple of them. ProjectorRays will create an unprotected/decompressed version of the input file(s) with the source code restored. The outputted file(s) can then be opened in Director.
 
 ## Credits
 

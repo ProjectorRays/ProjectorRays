@@ -13,38 +13,43 @@ jobs:
       - name: Set up MSYS2
         uses: msys2/setup-msys2@v2
         with:
+          msystem: MINGW64
           update: true
           install: >-
             git
             mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-boost
             mingw-w64-x86_64-mpg123
-            vim
       - name: Checkout ProjectorRays
         uses: actions/checkout@v5
       - name: Check version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          makefile_version=$(sed -n 's/^VERSION_NUMBER=//p' Makefile)
+          cmake_version=$(sed -n 's/^project(ProjectorRays VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           tag_version="${GITHUB_REF_NAME#v}"
-          if [ "$makefile_version" != "$tag_version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION_NUMBER=$makefile_version in Makefile"
+          if [ "$cmake_version" != "$tag_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION $cmake_version in CMakeLists.txt"
             exit 1
           fi
-      - name: Build (release)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Configure
         run: |
-          mingw32-make release
-      - name: Build (development)
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            release=ON
+          else
+            release=OFF
+          fi
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DPROJECTORRAYS_RELEASE=$release
+      - name: Build
         run: |
-          mingw32-make
+          cmake --build build
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
           name: projectorrays-windows-${{ github.sha }}
-          path: projectorrays.exe
+          path: build/projectorrays.exe
 
   linux:
     name: Linux (debug, ASan)
@@ -53,9 +58,12 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libboost-dev zlib1g-dev libmpg123-dev xxd
+          sudo apt-get install -y build-essential cmake ninja-build libboost-dev zlib1g-dev libmpg123-dev
       - name: Checkout ProjectorRays
         uses: actions/checkout@v5
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPROJECTORRAYS_ASAN=ON
       - name: Build
         run: |
-          make debug -j$(nproc)
+          cmake --build build

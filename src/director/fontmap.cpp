@@ -7,14 +7,14 @@
 #include "common/stream.h"
 #include "director/fontmap.h"
 
-#include "../fontmaps/fontmap_D6.h"
-#include "../fontmaps/fontmap_D7.h"
-#include "../fontmaps/fontmap_D8.h"
-#include "../fontmaps/fontmap_D8_5.h"
-#include "../fontmaps/fontmap_D9.h"
-#include "../fontmaps/fontmap_D10.h"
-#include "../fontmaps/fontmap_D11.h"
-#include "../fontmaps/fontmap_D11_5.h"
+#include "fontmaps/fontmap_D6.h"
+#include "fontmaps/fontmap_D7.h"
+#include "fontmaps/fontmap_D8.h"
+#include "fontmaps/fontmap_D8_5.h"
+#include "fontmaps/fontmap_D9.h"
+#include "fontmaps/fontmap_D10.h"
+#include "fontmaps/fontmap_D11.h"
+#include "fontmaps/fontmap_D11_5.h"
 
 namespace Director {
 
