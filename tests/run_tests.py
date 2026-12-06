@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from harness.casefmt import check_cases  # noqa: E402
-from harness.discovery import find_inputs, run_one  # noqa: E402
+from harness.discovery import TestInput, find_inputs, run_one  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -43,7 +43,12 @@ def main(argv=None) -> int:
     command = (shlex.split(args.wrapper) if args.wrapper else []) + [args.projectorrays]
 
     if args.input:
-        inputs = [Path(args.input)]
+        if args.filter or args.root != HERE:
+            parser.error("--filter and --root cannot be used with --input")
+        try:
+            inputs = [TestInput.from_path(Path(args.input).absolute())]
+        except ValueError as e:
+            parser.error(str(e))
     else:
         inputs = find_inputs(args.root)
         if args.filter:

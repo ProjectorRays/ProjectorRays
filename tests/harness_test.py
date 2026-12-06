@@ -367,6 +367,12 @@ class CliTests(unittest.TestCase):
             cmd += ["--root", str(self.root)]
         return subprocess.run(cmd + list(args), capture_output=True, text=True)
 
+    def test_input_rejects_filter_and_root(self):
+        for extra in (["--filter", "x"], ["--root", str(self.root)]):
+            result = self.run_cli("--input", str(self.demo), *extra, root=False)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("cannot be used with --input", result.stderr)
+
     def test_find_inputs_case_insensitive(self):
         names = [t.name for t in find_inputs(self.root)]
         self.assertEqual(names, ["demo/d5-win-verbose/DEMO2.DXR",
@@ -417,6 +423,23 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("--filter", "demo.dxr")
         self.assertEqual(result.returncode, 1)
         self.assertIn("projectorrays exited with 2", result.stdout)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_relative_input(self):
+        cmd = [sys.executable, str(self.RUN_TESTS), "--projectorrays",
+               str(self.STUB_PATH), "--wrapper", shlex.quote(sys.executable),
+               "--input", "d5-win-verbose/demo.dxr", "--regenerate"]
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                cwd=str(self.group.parent))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("wrote demo/d5-win-verbose/demo.dxr", result.stdout)
+
+    def test_input_outside_layout(self):
+        stray = Path(self._tmp.name) / "stray.dxr"
+        stray.write_text("{}")
+        result = self.run_cli("--input", str(stray), root=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("<case>/files/<group>/<file>", result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
 
     def test_empty_root_passes(self):

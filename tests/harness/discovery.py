@@ -23,7 +23,7 @@ def expected_dir_for(input_path: Path) -> Path:
     group_dir = input_path.parent
     files_dir = group_dir.parent
     if files_dir.name != "files":
-        raise ValueError("%s is not inside <case>/files/<group>/" % input_path)
+        raise ValueError("%s is not inside <case>/files/<group>/ (expected layout: <case>/files/<group>/<file>)" % input_path)
     return files_dir.parent / "expected" / group_dir.name / input_path.name
 
 
