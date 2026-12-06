@@ -17,7 +17,15 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Dependencies
 
-find_package(Boost 1.72 REQUIRED CONFIG)
+# Only header-only Boost libraries are used. If Boost's CMake package files
+# aren't available (e.g. when cross-compiling), fall back to the headers.
+find_package(Boost 1.72 QUIET CONFIG)
+if(NOT Boost_FOUND)
+	find_path(BOOST_INCLUDE_DIR boost/format.hpp REQUIRED)
+	add_library(Boost::headers INTERFACE IMPORTED)
+	set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${BOOST_INCLUDE_DIR}")
+	message(STATUS "Using Boost headers from ${BOOST_INCLUDE_DIR}")
+endif()
 find_package(ZLIB REQUIRED)
 # mpg123 doesn't ship CMake package files, so find it directly.
 find_path(MPG123_INCLUDE_DIR mpg123.h REQUIRED)
@@ -27,6 +35,11 @@ set_target_properties(mpg123::mpg123 PROPERTIES
 	IMPORTED_LOCATION "${MPG123_LIBRARY}"
 	INTERFACE_INCLUDE_DIRECTORIES "${MPG123_INCLUDE_DIR}"
 )
+if(WIN32)
+	# mpg123 uses shlwapi on Windows. Attaching it here keeps it after
+	# mpg123 on the link line, which static linking requires.
+	set_property(TARGET mpg123::mpg123 APPEND PROPERTY INTERFACE_LINK_LIBRARIES shlwapi)
+endif()
 
 # Version information
 
@@ -132,7 +145,6 @@ target_link_libraries(projectorrays PRIVATE projectorrays_director)
 target_link_options(projectorrays PRIVATE $<$<CONFIG:MinSizeRel,Release>:-s>)
 
 if(MINGW)
-	# Ship a single self-contained .exe. shlwapi is required by mpg123.
+	# Ship a single self-contained .exe.
 	target_link_options(projectorrays PRIVATE -static -static-libgcc -static-libstdc++)
-	target_link_libraries(projectorrays PRIVATE shlwapi)
 endif()

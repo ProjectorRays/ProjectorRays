@@ -16,26 +16,58 @@ ProjectorRays is a work in progress. If you run into any issues, please report t
 
 ## How do I use it?
 
+ProjectorRays takes a movie/cast file, or a directory containing multiple of them. It creates an unprotected/decompressed version of the input file(s) with the source code restored. The outputted file(s) can then be opened in Director.
+
 ### Windows
 
 Windows builds are available on the [releases page](https://github.com/ProjectorRays/ProjectorRays/releases).
 
-To use it, drag and drop a movie/cast file (or a folder containing multiple of them) onto projectorrays-0.2.0.exe. ProjectorRays will create an unprotected/decompressed version of the input file(s) with the source code restored. The outputted file(s) can then be opened in Director.
+To use it, drag and drop a movie/cast file (or a folder containing multiple of them) onto projectorrays-0.2.0.exe.
 
 To use ProjectorRays on the command line, run `projectorrays-0.2.0.exe decompile <input path>`.
 
 ### *nix
 
-Install CMake 3.21 or later, Ninja (optional), Boost 1.72.0 or later, mpg123, and zlib. Then build:
+Build ProjectorRays from source (see below), then run `./build/projectorrays decompile <input path>`.
+
+## Building from source
+
+Install CMake 3.21 or later, Ninja (optional), Boost 1.72.0 or later, mpg123, and zlib. Then pick a build type. Each one uses its own build directory, so you can keep several side by side.
+
+**Development build:**
 
 ```
 cmake -B build -G Ninja
 cmake --build build
 ```
 
-This produces an optimized build at `build/projectorrays`. For a debug build with AddressSanitizer, configure a separate build directory with `-DCMAKE_BUILD_TYPE=Debug -DPROJECTORRAYS_ASAN=ON`.
+**Release build** (only when building a release tag):
 
-To use it, run `./build/projectorrays decompile <input path>`. The input can be either a movie/cast file or a directory containing multiple of them. ProjectorRays will create an unprotected/decompressed version of the input file(s) with the source code restored. The outputted file(s) can then be opened in Director.
+```
+cmake -B build-release -G Ninja -DPROJECTORRAYS_RELEASE=ON
+cmake --build build-release
+```
+
+**Debug build** (with AddressSanitizer):
+
+```
+cmake -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPROJECTORRAYS_ASAN=ON
+cmake --build build-debug
+```
+
+AddressSanitizer isn't available with MinGW, so leave out `-DPROJECTORRAYS_ASAN=ON` on Windows.
+
+### Cross-compiling for Windows
+
+You can build the Windows executable on Linux with mingw-w64. Install the `x86_64-w64-mingw32` GCC toolchain, CMake, Ninja, make, and the Boost headers, then build the Windows versions of zlib and mpg123 (installed to `~/.local/x86_64-w64-mingw32` by default):
+
+```
+scripts/build-windows-deps.sh
+cmake -B build-windows -G Ninja --toolchain cmake/mingw-w64-x86_64.cmake
+cmake --build build-windows
+```
+
+This is meant for development. Official Windows releases are built by CI with MSYS2.
 
 ## Credits
 
