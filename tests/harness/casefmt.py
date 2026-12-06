@@ -1,0 +1,216 @@
+"""Format check for test cases: case.json plus the folder layout."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import List
+
+from .variants import SYNTAXES, parse_variant, version_index
+
+MEMBER_TYPES = ("movie", "behavior", "parent")
+
+
+_FORBIDDEN_NAME_CHARS = set('<>:"/\\|?*')
+
+
+def _check_ascii_name(value, where, err):
+    """Names become file names, written as the movie's raw bytes.
+
+    On Linux non-ASCII bytes would give different file names than on Windows,
+    where the Windows build may even fail on them, since libstdc++ decodes
+    narrow paths as UTF-8.
+    """
+    if not isinstance(value, str):
+        return
+    bad = [c for c in value
+           if not (" " <= c <= "~") or c in _FORBIDDEN_NAME_CHARS]
+    if bad:
+        err("%s: name %r must be printable ASCII without any of < > : \" / \\ | ? *"
+            % (where, value))
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_str(value) -> bool:
+    return isinstance(value, str) and value != ""
+
+
+def _check_versions(data, err):
+    """Returns (min_index, max_index) or None if unusable."""
+    versions = data.get("versions")
+    if not isinstance(versions, dict):
+        err("versions must be an object with min and max")
+        return None
+    indices = []
+    for key in ("min", "max"):
+        try:
+            indices.append(version_index(versions.get(key)))
+        except ValueError:
+            err("versions.%s is not a known version: %r" % (key, versions.get(key)))
+    if len(indices) != 2:
+        return None
+    if indices[0] > indices[1]:
+        err("versions.min is after versions.max")
+        return None
+    return indices[0], indices[1]
+
+
+def _check_syntaxes(data, bounds, err):
+    syntaxes = data.get("syntaxes")
+    if not isinstance(syntaxes, list) or not syntaxes:
+        err("syntaxes must be a non-empty list")
+        return []
+    good = []
+    for syntax in syntaxes:
+        if syntax not in SYNTAXES:
+            err("unknown syntax %r in syntaxes" % (syntax,))
+        elif syntax in good:
+            err("duplicate syntax %r in syntaxes" % syntax)
+        else:
+            good.append(syntax)
+    if "dot" in good and bounds is not None and bounds[1] < version_index("d7"):
+        err("dot syntax requires versions.max >= d7")
+    return good
+
+
+def _check_member(member, where, seen, err):
+    if not isinstance(member, dict):
+        err("%s must be an object" % where)
+        return False
+    ok = True
+    number = member.get("number")
+    if not _is_int(number) or number < 1:
+        err("%s: number must be an integer >= 1" % where)
+        ok = False
+    elif number in seen:
+        err("%s: duplicate member number %d" % (where, number))
+    else:
+        seen.add(number)
+    if not isinstance(member.get("name"), str):
+        err("%s: name must be a string" % where)
+    else:
+        _check_ascii_name(member["name"], where, err)
+    if member.get("type") not in MEMBER_TYPES:
+        err("%s: type must be one of %s" % (where, ", ".join(MEMBER_TYPES)))
+    if not _is_str(member.get("source")):
+        err("%s: source must be a non-empty string" % where)
+        ok = False
+    return ok
+
+
+def _check_casts(data, syntaxes, case_dir, err):
+    casts = data.get("casts")
+    if not isinstance(casts, list) or not casts:
+        err("casts must be a non-empty list")
+        return
+    names = set()
+    internal = 0
+    for i, cast in enumerate(casts):
+        where = "casts[%d]" % i
+        if not isinstance(cast, dict):
+            err("%s must be an object" % where)
+            continue
+        name = cast.get("name")
+        if not _is_str(name):
+            err("%s: name must be a non-empty string" % where)
+            name = None
+        elif name in names:
+            err("duplicate cast name %r" % name)
+        else:
+            names.add(name)
+        _check_ascii_name(name, where, err)
+        if not isinstance(cast.get("external"), bool):
+            err("%s: external must be true or false" % where)
+        elif not cast["external"]:
+            internal += 1
+        members = cast.get("members")
+        if not isinstance(members, list):
+            err("%s: members must be a list" % where)
+            continue
+        seen = set()
+        for j, member in enumerate(members):
+            ok = _check_member(member, "%s.members[%d]" % (where, j), seen, err)
+            if ok and name is not None:
+                for syntax in syntaxes:
+                    rel = "source/%s/%s/%s" % (syntax, name, member["source"])
+                    if not (case_dir / rel).is_file():
+                        err("missing source file %s" % rel)
+    movie = data.get("movie")
+    if movie is not None and internal != 1:
+        err("a case with a movie needs exactly one internal cast (external: false), "
+            "found %d" % internal)
+
+
+def _check_variant_folders(case_dir, bounds, syntaxes, err):
+    for parent in ("files", "expected"):
+        base = case_dir / parent
+        if not base.is_dir():
+            continue
+        for folder in sorted(base.iterdir()):
+            if not folder.is_dir():
+                continue
+            where = "%s/%s" % (parent, folder.name)
+            try:
+                variant = parse_variant(folder.name)
+            except ValueError as e:
+                err("%s: %s" % (where, e))
+                continue
+            index = version_index(variant.version)
+            if bounds is not None and not bounds[0] <= index <= bounds[1]:
+                err("%s: version is outside versions.min..max" % where)
+            if variant.syntax not in syntaxes:
+                err("%s: syntax %s is not listed in syntaxes" % (where, variant.syntax))
+            if parent == "expected":
+                for approved in sorted(folder.iterdir()):
+                    if approved.is_dir() and not (
+                            case_dir / "files" / folder.name / approved.name).is_file():
+                        err("%s/%s: approved output has no matching files/%s/%s"
+                            % (where, approved.name, folder.name, approved.name))
+
+
+def validate_case(case_dir: Path) -> List[str]:
+    case_dir = Path(case_dir)
+    errors: List[str] = []
+
+    def err(message: str) -> None:
+        errors.append("%s: %s" % (case_dir.name, message))
+
+    path = case_dir / "case.json"
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError:
+        err("missing or unreadable case.json")
+        return errors
+    except ValueError as e:
+        err("case.json is not valid JSON: %s" % e)
+        return errors
+    if not isinstance(data, dict):
+        err("case.json must contain a JSON object")
+        return errors
+
+    if not _is_str(data.get("description")):
+        err("description must be a non-empty string")
+    movie = data.get("movie")
+    if movie is not None and not isinstance(movie, str):
+        err("movie must be a string or null")
+        data = dict(data, movie=None)
+    bounds = _check_versions(data, err)
+    syntaxes = _check_syntaxes(data, bounds, err)
+    _check_casts(data, syntaxes, case_dir, err)
+    _check_variant_folders(case_dir, bounds, syntaxes, err)
+    return errors
+
+
+def check_cases(root: Path) -> List[str]:
+    cases = Path(root) / "cases"
+    if not cases.is_dir():
+        return []
+    errors: List[str] = []
+    for case_dir in sorted(cases.iterdir()):
+        if case_dir.is_dir():
+            errors.extend(validate_case(case_dir))
+    return errors
