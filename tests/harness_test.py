@@ -39,6 +39,8 @@ class VariantTests(unittest.TestCase):
     def test_rejects_dot_before_d7(self):
         with self.assertRaises(ValueError):
             parse_variant("d6-win-dot")
+        with self.assertRaises(ValueError):
+            parse_variant("d6.5-win-dot")
         self.assertEqual(parse_variant("d7-win-dot"), Variant("d7", "win", "dot"))
 
     def test_rejects_malformed(self):
@@ -48,6 +50,8 @@ class VariantTests(unittest.TestCase):
 
     def test_version_order(self):
         self.assertLess(version_index("d4"), version_index("d8.5"))
+        self.assertLess(version_index("d6"), version_index("d6.5"))
+        self.assertLess(version_index("d6.5"), version_index("d7"))
         self.assertLess(version_index("d8.5"), version_index("d9"))
         self.assertLess(version_index("d9"), version_index("d12"))
 

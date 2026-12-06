@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-VERSIONS = ("d4", "d5", "d6", "d7", "d8", "d8.5", "d9", "d10", "d11", "d11.5", "d12")
+VERSIONS = ("d4", "d5", "d6", "d6.5", "d7", "d8", "d8.5", "d9", "d10", "d11", "d11.5", "d12")
 PLATFORMS = ("win", "mac")
 SYNTAXES = ("verbose", "dot")
 
