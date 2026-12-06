@@ -1,0 +1,70 @@
+# Tests
+
+The tests run `projectorrays` on Director movies and compare the decompiled scripts and warnings with approved output stored in the repository. The harness is plain Python 3 (standard library only).
+
+## Layout of a case
+
+Each case is a folder under `tests/cases/`:
+
+```
+tests/cases/<case>/
+  case.json                      description, version range, syntaxes, casts and members
+  source/<syntax>/<cast>/<script>.ls|.lasm   the original Lingo for each script
+  files/<variant>/<movie>.dxr    the compiled movies (input files, never modified)
+  expected/<variant>/<movie>.dxr/
+    version.txt
+    warnings.txt
+    casts/<cast>/<script>.ls|.lasm
+```
+
+`expected/` mirrors `files/`: the approved output for `files/<variant>/<movie>` is in `expected/<variant>/<movie>/`. Input files can have the extensions `.dir .dxr .dcr .cst .cxt .cct`, in any case.
+
+Cast and member names in `case.json` must be printable ASCII without characters forbidden in Windows file names, because the decompiler writes them as raw bytes into file names. Non-ASCII bytes would give different dumps on Windows and Linux, and may make the Windows build fail, since it decodes file names as UTF-8.
+
+## Variant names
+
+Folders under `files/` and `expected/` are named `d<version>-<platform>-<syntax>`, for example `d5-win-verbose`.
+
+- Versions, in order: `d4 d5 d6 d7 d8 d8.5 d9 d10 d11 d11.5 d12`.
+- Platforms: `win`, `mac`.
+- Syntaxes: `verbose`, `dot`. Variants before `d7` must be `verbose`.
+
+## Running the tests
+
+With CMake (tests are on by default for native builds, and need Python 3):
+
+```
+cmake -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
+```
+
+Movies added since the last configure are picked up when CMake re-runs, so run `cmake --build build` before `ctest`.
+
+Each input file is its own test, named `<case>/<variant>/<file>`. `harness-self-test` runs the harness's own unit tests and `case-format` checks every `case.json` and folder layout.
+
+Or run the script directly:
+
+```
+tests/run_tests.py --projectorrays build/projectorrays
+tests/run_tests.py --projectorrays build/projectorrays --filter repeat
+tests/run_tests.py --projectorrays build/projectorrays --input tests/cases/<case>/files/<variant>/<file>
+```
+
+Cross builds don't add tests by default. Use `-DPROJECTORRAYS_TESTS=ON` to add them; tests that run the executable then use `CMAKE_CROSSCOMPILING_EMULATOR`, if set.
+
+To test movies kept outside the repository, configure with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`. The folder has the same `cases/` layout, and its tests are named `corpus/<case>/<variant>/<file>`.
+
+## Regenerating approved output
+
+After an intended change in decompiler output, regenerate the approved files:
+
+```
+tests/run_tests.py --projectorrays build/projectorrays --regenerate
+```
+
+This replaces each approved folder completely. Review the diff (`git diff tests/`) before committing, and check that every change is intended.
+
+## What can be committed
+
+Only files made by the team may be committed here: movies we created ourselves, and their sources. Never commit movies from other people or companies.
