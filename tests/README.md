@@ -19,6 +19,8 @@ tests/cases/<case>/
 
 `expected/` mirrors `files/`: the approved output for `files/<variant>/<movie>` is in `expected/<variant>/<movie>/`. Input files can have the extensions `.dir .dxr .dcr .cst .cxt .cct`, in any case.
 
+Each member has a `type`: `movie` (movie script), `behavior` (behavior; a score script before Director 6), `parent` (parent script) or `member` (cast member script: a script attached to a non-script member, such as a button).
+
 Cast and member names in `case.json` must be printable ASCII without characters forbidden in Windows file names, because the decompiler writes them as raw bytes into file names. Non-ASCII bytes would give different dumps on Windows and Linux, and may make the Windows build fail, since it decodes file names as UTF-8.
 
 ## Variant names

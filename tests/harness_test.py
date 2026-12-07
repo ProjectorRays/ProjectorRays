@@ -301,6 +301,11 @@ class CaseFormatTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("type", errors[0])
 
+    def test_cast_member_script_type(self):
+        self.member()["type"] = "member"
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
     def test_duplicate_member_number(self):
         self.data["casts"][0]["members"].append(
             {"number": 1, "name": "other", "type": "behavior", "source": "init.ls"})

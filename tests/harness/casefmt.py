@@ -8,7 +8,10 @@ from typing import List
 
 from .variants import SYNTAXES, parse_variant, version_index
 
-MEMBER_TYPES = ("movie", "behavior", "parent")
+# Script types. "behavior" is a score script before Director 6, "member" a cast
+# member script: a script attached to a non-script member (ProjectorRays dumps
+# it as "CastScript"), which the builder attaches to a member of its choice.
+MEMBER_TYPES = ("movie", "behavior", "parent", "member")
 
 
 _FORBIDDEN_NAME_CHARS = set('<>:"/\\|?*')
