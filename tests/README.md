@@ -94,3 +94,15 @@ tests/coverage.py [--root DIR] [--check-format]
 ```
 
 `--root` defaults to `tests/data`. It prints one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered`, and exits 1 on any error or gap. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).
+
+## Generated cases
+
+`generate_cases.py` writes a case for each group of inventory forms that no hand-written case `covers`:
+
+```
+tests/generate_cases.py [--root DIR] [--max-members N]
+```
+
+Forms are grouped by area and version range into `cases/gen-<area>-<min>-<max>/` (dots in versions become `_`; a group with more than `--max-members` members, default 40, continues in `-2`, `-3`, …). Each case is a movie `GEN.dir` with one internal cast `Internal`, and one member per entry and script type, numbered from 1 in entry-name order. The member is named after the entry, or `entry<number>` when the entry name is not a valid member name. Its source is `m<number>.ls`: the forms as statements, in form-id order, in `on test<number>` (movie script), `on new me` … `return me` (parent) or `on mouseUp me` (behavior, member); an `event` form is a whole handler. Dot sources are written when the range reaches d7. Forms with `canonical_verbose` or `canonical_dot` give the member a canonical file, `m<number>.canonical.ls`, or `m<number>.<version>.ls` per version key.
+
+The generator is deterministic. It only writes `case.json` and `source/` of `gen-*` cases, and never `files/` or `expected/`. A `gen-*` case that no longer has forms loses its `case.json` and `source/`; if it still holds built movies it is listed as `stale`, to delete by hand. It refuses to run on an invalid inventory. It prints `changed <case>: rebuild with alchemist build --rebuild` for each case whose sources changed (build those, then regenerate and report as in the authoring loop), and `<n> cases, <n> changed`. Do not edit a generated case by hand: change the inventory and run the generator again.
