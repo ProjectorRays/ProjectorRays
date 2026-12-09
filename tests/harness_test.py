@@ -17,7 +17,7 @@ from harness.snapshot import (
     produce_snapshot,
     write_snapshot,
 )
-from harness.casefmt import check_cases, validate_case
+from harness.casefmt import canonical_file, check_cases, validate_case
 from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import Variant, parse_variant, version_index
 
@@ -261,6 +261,58 @@ class CaseFormatTests(unittest.TestCase):
                           "movie": 3, "casts": {}}):
             (self.case / "case.json").write_text(json.dumps(data))
             self.assertTrue(validate_case(self.case))
+
+    def add_canonical(self, value, *names):
+        self.member()["canonical"] = value
+        for syntax in ("verbose", "dot"):
+            for name in names:
+                (self.case / "source" / syntax / "Internal" / name).write_text("x\n")
+        self.write_json()
+
+    def test_canonical_string_ok(self):
+        self.add_canonical("c.ls", "c.ls")
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_canonical_by_version_ok(self):
+        self.add_canonical({"d4": "a.ls", "d5": "b.ls"}, "a.ls", "b.ls")
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_canonical_unknown_version_key(self):
+        self.add_canonical({"d99": "a.ls"}, "a.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("canonical", errors[0])
+
+    def test_canonical_key_outside_range(self):
+        self.data["versions"]["min"] = "d5"
+        self.add_canonical({"d4": "a.ls"}, "a.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("canonical", errors[0])
+
+    def test_canonical_missing_file(self):
+        self.add_canonical("c.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(any("source/dot/Internal/c.ls" in e for e in errors))
+
+    def test_canonical_bad_type(self):
+        for value in (3, {}, "", {"d5": ""}, {"d5": 3}):
+            self.add_canonical(value)
+            errors = validate_case(self.case)
+            self.assertTrue(errors, value)
+            self.assertIn("canonical", errors[0])
+
+    def test_canonical_file_selection(self):
+        m = {"source": "s.ls", "canonical": {"d4": "a.ls", "d5": "b.ls"}}
+        self.assertEqual(canonical_file(m, "d4"), "a.ls")
+        self.assertEqual(canonical_file(m, "d4.0.4"), "a.ls")
+        self.assertEqual(canonical_file(m, "d5"), "b.ls")
+        self.assertEqual(canonical_file(m, "d12"), "b.ls")
+        m = {"source": "s.ls", "canonical": {"d5": "b.ls"}}
+        self.assertEqual(canonical_file(m, "d4"), "s.ls")
+        self.assertEqual(canonical_file({"source": "s.ls"}, "d4"), "s.ls")
+        self.assertEqual(canonical_file({"source": "s.ls", "canonical": "c.ls"}, "d4"), "c.ls")
 
     def test_missing_source_file(self):
         (self.case / "source" / "dot" / "Internal" / "init.ls").unlink()

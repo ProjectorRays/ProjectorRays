@@ -79,6 +79,53 @@ def _check_syntaxes(data, bounds, err):
     return good
 
 
+def canonical_file(member, version: str) -> str:
+    """The text file holding the member's expected decompiler output.
+
+    Defaults to the source. A string applies to every version; an object maps
+    a version to a file that applies from that version up to the next key.
+    """
+    canonical = member.get("canonical")
+    if canonical is None:
+        return member["source"]
+    if isinstance(canonical, str):
+        return canonical
+    index = version_index(version)
+    best = None
+    for key in canonical:
+        key_index = version_index(key)
+        if key_index <= index and (best is None or key_index > best[0]):
+            best = (key_index, canonical[key])
+    return best[1] if best else member["source"]
+
+
+def _canonical_names(member, where, bounds, err):
+    """Returns the file names canonical refers to, checking their form."""
+    canonical = member["canonical"]
+    if isinstance(canonical, str):
+        if canonical == "":
+            err("%s: canonical must be a non-empty string or object" % where)
+            return []
+        return [canonical]
+    if not isinstance(canonical, dict) or not canonical:
+        err("%s: canonical must be a non-empty string or object" % where)
+        return []
+    names = []
+    for key, value in canonical.items():
+        try:
+            index = version_index(key)
+        except ValueError:
+            err("%s: canonical key %r is not a known version" % (where, key))
+            continue
+        if bounds is not None and not bounds[0] <= index <= bounds[1]:
+            err("%s: canonical key %r is outside versions.min..max" % (where, key))
+        if not _is_str(value):
+            err("%s: canonical.%s must be a non-empty string" % (where, key))
+        else:
+            names.append(value)
+    return names
+
+
 def _check_member(member, where, seen, err):
     if not isinstance(member, dict):
         err("%s must be an object" % where)
@@ -104,7 +151,7 @@ def _check_member(member, where, seen, err):
     return ok
 
 
-def _check_casts(data, syntaxes, case_dir, err):
+def _check_casts(data, syntaxes, bounds, case_dir, err):
     casts = data.get("casts")
     if not isinstance(casts, list) or not casts:
         err("casts must be a non-empty list")
@@ -135,10 +182,16 @@ def _check_casts(data, syntaxes, case_dir, err):
             continue
         seen = set()
         for j, member in enumerate(members):
-            ok = _check_member(member, "%s.members[%d]" % (where, j), seen, err)
+            mwhere = "%s.members[%d]" % (where, j)
+            ok = _check_member(member, mwhere, seen, err)
             if ok and name is not None:
-                for syntax in syntaxes:
-                    rel = "source/%s/%s/%s" % (syntax, name, member["source"])
+                files = [member["source"]]
+                if "canonical" in member:
+                    for f in _canonical_names(member, mwhere, bounds, err):
+                        if f not in files:
+                            files.append(f)
+                for syntax, f in ((s, f) for f in files for s in syntaxes):
+                    rel = "source/%s/%s/%s" % (syntax, name, f)
                     if not (case_dir / rel).is_file():
                         err("missing source file %s" % rel)
     movie = data.get("movie")
@@ -203,7 +256,7 @@ def validate_case(case_dir: Path) -> List[str]:
         data = dict(data, movie=None)
     bounds = _check_versions(data, err)
     syntaxes = _check_syntaxes(data, bounds, err)
-    _check_casts(data, syntaxes, case_dir, err)
+    _check_casts(data, syntaxes, bounds, case_dir, err)
     _check_variant_folders(case_dir, bounds, syntaxes, err)
     return errors
 
