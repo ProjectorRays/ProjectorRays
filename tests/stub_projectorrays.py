@@ -2,7 +2,9 @@
 
 Usage: stub_projectorrays.py <decompile|version> <input> [-o <folder>] [...]
 The input file is JSON: {"exit": 0, "version": "...", "stderr": "...",
-"crlf": false, "scripts": {"<cast>/<script file>": "<text>"}}.
+"crlf": false, "scripts": {"<cast>/<script file>": "<text>"}}. Optionally
+"scripts_by_syntax": {"<syntax or default>": {...}} replaces "scripts" for the
+--syntax value given (or "default" when absent).
 """
 
 import json
@@ -24,7 +26,10 @@ def main(argv):
     out = argv[argv.index("-o") + 1]
     newline = "\r\n" if spec.get("crlf") else "\n"
     root = Path(out) / Path(input_path).stem / "casts"
-    for rel, text in spec.get("scripts", {}).items():
+    syntax = argv[argv.index("--syntax") + 1] if "--syntax" in argv else "default"
+    scripts = spec.get("scripts", {})
+    scripts = spec.get("scripts_by_syntax", {}).get(syntax, scripts)
+    for rel, text in scripts.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "wb") as f:

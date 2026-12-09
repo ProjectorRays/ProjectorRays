@@ -18,7 +18,7 @@ from harness.snapshot import (
     write_snapshot,
 )
 from harness.casefmt import check_cases, validate_case
-from harness.discovery import expected_dir_for, find_inputs
+from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import Variant, parse_variant, version_index
 
 
@@ -81,6 +81,12 @@ def make_input(directory, name, spec):
     return path
 
 
+class SyntaxHelper:
+    spec = {"version": "8", "scripts_by_syntax": {
+        "default": {"Internal/1.ls": "default\n"},
+        "dot": {"Internal/1.ls": "dot\n"}}}
+
+
 class SnapshotTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -100,6 +106,21 @@ class SnapshotTests(unittest.TestCase):
         })
         self.assertEqual(snap["version.txt"], b"Director 8.5\n")
         self.assertEqual(snap["warnings.txt"], b"")
+
+    SYNTAX_SPEC = {"version": "7", "scripts_by_syntax": {
+        "default": {"Internal/1.ls": "default\n"},
+        "verbose": {"Internal/1.ls": "verbose\n"},
+        "dot": {"Internal/1.ls": "dot\n"}}}
+
+    def test_syntax_passed_to_decompiler(self):
+        path = make_input(self.tmp, "movie.dir", self.SYNTAX_SPEC)
+        snap = produce_snapshot(STUB, path, syntax="verbose")
+        self.assertEqual(snap["casts/Internal/1.ls"], b"verbose\n")
+
+    def test_no_syntax_when_absent(self):
+        path = make_input(self.tmp, "movie.dir", self.SYNTAX_SPEC)
+        snap = produce_snapshot(STUB, path, syntax=None)
+        self.assertEqual(snap["casts/Internal/1.ls"], b"default\n")
 
     def test_crlf_normalized(self):
         spec = {"version": "Director 8.5", "scripts": SCRIPTS}
@@ -392,6 +413,24 @@ class CliTests(unittest.TestCase):
         names = [t.name for t in find_inputs(self.root)]
         self.assertEqual(names, ["demo/d5-win-verbose/DEMO2.DXR",
                                  "demo/d5-win-verbose/demo.dxr"])
+
+    def test_testinput_syntax(self):
+        base = Path("c/cases/x/files")
+        self.assertEqual(TestInput.from_path(base / "d7-win-verbose" / "m.dxr").syntax, "verbose")
+        self.assertEqual(TestInput.from_path(base / "d8-mac-dot" / "m.dxr").syntax, "dot")
+        self.assertIsNone(TestInput.from_path(base / "misc" / "m.dxr").syntax)
+
+    def test_run_one_uses_variant_syntax(self):
+        group = self.root / "cases" / "syn" / "files" / "d8-mac-dot"
+        group.mkdir(parents=True)
+        path = group / "m.dxr"
+        path.write_text(json.dumps(SyntaxHelper.spec), encoding="utf-8")
+        result = self.run_cli("--input", str(path), "--regenerate", root=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = self.root / "cases" / "syn" / "expected" / "d8-mac-dot" / "m.dxr"
+        self.assertEqual((out / "casts/Internal/1.ls").read_text(), "dot\n")
+        result = self.run_cli("--input", str(path), root=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_expected_dir_for(self):
         self.assertEqual(

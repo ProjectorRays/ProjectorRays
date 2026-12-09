@@ -10,7 +10,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 Snapshot = Dict[str, bytes]
 
@@ -70,10 +70,14 @@ def _encoded_needles(text: str) -> List[bytes]:
     return found
 
 
-def produce_snapshot(command: List[str], input_path: Path) -> Snapshot:
+def produce_snapshot(command: List[str], input_path: Path,
+                     syntax: Optional[str] = None) -> Snapshot:
     with tempfile.TemporaryDirectory() as tmp:
-        decompile = _run(command + ["decompile", str(input_path), "-o", tmp,
-                                    "--dump-scripts"])
+        decompile_args = ["decompile", str(input_path), "-o", tmp,
+                          "--dump-scripts"]
+        if syntax is not None:
+            decompile_args += ["--syntax", syntax]
+        decompile = _run(command + decompile_args)
         version = _run(command + ["version", str(input_path)])
 
         snapshot: Snapshot = {"version.txt": normalize_newlines(version.stdout)}

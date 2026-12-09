@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Union
+from typing import List, Optional, Union
 
+from .variants import parse_variant
 from .snapshot import (
     DecompileError,
     NoApprovedOutput,
@@ -40,6 +41,14 @@ class TestInput:
         return "%s/%s/%s" % (self.case, self.group, self.path.name)
 
     @property
+    def syntax(self) -> Optional[str]:
+        """The syntax named by the group folder, or None if it isn't a variant."""
+        try:
+            return parse_variant(self.group).syntax
+        except ValueError:
+            return None
+
+    @property
     def expected_dir(self) -> Path:
         return expected_dir_for(self.path)
 
@@ -64,7 +73,7 @@ def run_one(command: List[str], test_input: Union[TestInput, Path],
         test_input = TestInput.from_path(test_input)
     name = test_input.name
     try:
-        actual = produce_snapshot(command, test_input.path)
+        actual = produce_snapshot(command, test_input.path, test_input.syntax)
         if regenerate:
             write_snapshot(actual, test_input.expected_dir)
             print("wrote %s" % name)
