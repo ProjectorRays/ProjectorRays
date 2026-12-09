@@ -166,7 +166,7 @@ else()
 	set(PROJECTORRAYS_TESTS_DEFAULT ON)
 endif()
 option(PROJECTORRAYS_TESTS "Add the test suite (needs Python 3)" ${PROJECTORRAYS_TESTS_DEFAULT})
-set(PROJECTORRAYS_TEST_CORPUS "" CACHE PATH "Extra folder of test cases (same layout as tests/), not part of the repository")
+set(PROJECTORRAYS_TEST_CORPUS "" CACHE PATH "Folder of test cases (same layout as tests/); defaults to the tests/data submodule")
 
 if(PROJECTORRAYS_TESTS)
 	find_package(Python3 3.8 COMPONENTS Interpreter)

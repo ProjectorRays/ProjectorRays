@@ -46,6 +46,14 @@ function(add_input_tests root name_prefix)
 endfunction()
 
 add_input_tests("${CMAKE_CURRENT_SOURCE_DIR}" "")
+
+# The default corpus is the tests/data submodule (the ProjectorRays-tests repo).
+if(NOT PROJECTORRAYS_TEST_CORPUS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/cases")
+	set(PROJECTORRAYS_TEST_CORPUS "${CMAKE_CURRENT_SOURCE_DIR}/data")
+endif()
 if(PROJECTORRAYS_TEST_CORPUS)
+	add_test(NAME corpus-case-format
+		COMMAND "${Python3_EXECUTABLE}" "${RUN_TESTS}" --check-cases --root "${PROJECTORRAYS_TEST_CORPUS}"
+	)
 	add_input_tests("${PROJECTORRAYS_TEST_CORPUS}" "corpus/")
 endif()

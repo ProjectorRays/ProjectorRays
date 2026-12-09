@@ -57,7 +57,7 @@ tests/run_tests.py --projectorrays build/projectorrays --input tests/cases/<case
 
 Cross builds don't add tests by default. Use `-DPROJECTORRAYS_TESTS=ON` to add them; tests that run the executable then use `CMAKE_CROSSCOMPILING_EMULATOR`, if set.
 
-To test movies kept outside the repository, configure with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`. The folder has the same `cases/` layout, and its tests are named `corpus/<case>/<variant>/<file>`.
+The default corpus is the `tests/data` submodule (the `ProjectorRays-tests` repository, same `cases/` layout). Clone with `--recurse-submodules`, or run `git submodule update --init`. Its tests are named `corpus/<case>/<variant>/<file>`, and `corpus-case-format` checks its layout. To use another folder, configure with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`.
 
 ## Regenerating approved output
 
