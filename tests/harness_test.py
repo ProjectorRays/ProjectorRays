@@ -979,6 +979,12 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual([m["covers"] for m in members],
                          [["constants/*/basic"], ["constants///basic"]])
 
+    def test_long_entry_name_gets_safe_member_name(self):
+        forms = [gen_form("a" * 31), gen_form("b" * 32)]
+        (spec,) = plan_cases(forms)
+        self.assertEqual([m.name for m in spec.members], ["a" * 31, "entry2"])
+        self.assertEqual(spec.members[1].forms[0].key, "constants/%s/basic" % ("b" * 32))
+
     def test_skips_forms_covered_by_hand_written_case(self):
         write_json(self.cases / "pilot" / "case.json", {
             "description": "d", "versions": {"min": "d4", "max": "d12"},

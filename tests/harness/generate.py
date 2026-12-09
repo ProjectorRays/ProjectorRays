@@ -49,8 +49,14 @@ def hand_written_covers(root: Path) -> Set[str]:
             if not case.startswith(PREFIX)}
 
 
+# Old Director versions may truncate or reject longer member names, and the
+# source report pairs members by name.
+MAX_MEMBER_NAME = 31
+
+
 def _member_name(entry: str, number: int) -> str:
-    if all(" " <= c <= "~" and c not in _FORBIDDEN_NAME_CHARS for c in entry):
+    if len(entry) <= MAX_MEMBER_NAME and \
+            all(" " <= c <= "~" and c not in _FORBIDDEN_NAME_CHARS for c in entry):
         return entry
     return "entry%d" % number
 
