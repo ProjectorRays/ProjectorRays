@@ -19,7 +19,9 @@ tests/cases/<case>/
 
 `expected/` mirrors `files/`: the approved output for `files/<variant>/<movie>` is in `expected/<variant>/<movie>/`. Input files can have the extensions `.dir .dxr .dcr .cst .cxt .cct`, in any case.
 
-Each member has a `type`: `movie` (movie script), `behavior` (behavior; a score script before Director 6), `parent` (parent script) or `member` (cast member script: a script attached to a non-script member, such as a button).
+Each member has a `type`: `movie` (movie script), `behavior` (behavior; a score script before Director 6), `parent` (parent script; a score script in Director 4) or `member` (cast member script: a script attached to a non-script member, such as a button). The decompiler names the dump after the type, as `MovieScript`, `ScoreScript`/`BehaviorScript`, `ScoreScript`/`ParentScript` or `CastScript` `<number>`.
+
+`syntaxes` must include `verbose` when the range starts before `d7`. A case should have `files/` and `expected/` for every variant it declares: each version in its range, on `win` and `mac`, in each syntax (`dot` only from `d7`), except `d4-win`, which no Director build makes.
 
 A member may have a `canonical` text file, the expected decompiler output when the source spells something differently but compiles identically, or when correct output differs by Director version (for example `cast` before Director 5 and `member` from Director 5). It is either a file name, or an object mapping a version to a file name, which applies from that version up to the next key (for versions before the first key the `source` is used). Every named file must exist under `source/<syntax>/<cast>/` for each syntax.
 
@@ -57,7 +59,7 @@ tests/run_tests.py --projectorrays build/projectorrays --input tests/cases/<case
 
 Cross builds don't add tests by default. Use `-DPROJECTORRAYS_TESTS=ON` to add them; tests that run the executable then use `CMAKE_CROSSCOMPILING_EMULATOR`, if set.
 
-The default corpus is the `tests/data` submodule (the `ProjectorRays-tests` repository, same `cases/` layout). Clone with `--recurse-submodules`, or run `git submodule update --init`. Its tests are named `corpus/<case>/<variant>/<file>`, and `corpus-case-format` checks its layout. To use another folder, configure with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`.
+The default corpus is the `tests/data` submodule (the `ProjectorRays-tests` repository, same `cases/` layout). Clone with `--recurse-submodules`, or run `git submodule update --init`. Its tests are named `corpus/<case>/<variant>/<file>`, and `corpus-case-format` checks its layout. To use another folder, configure with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`. Without either, CMake warns that the corpus tests are left out.
 
 ## Regenerating approved output
 
@@ -81,19 +83,29 @@ The authored source is the truth; approved output is only a snapshot. `source_re
 tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
 ```
 
-`--root` defaults to `tests/data`. Lines starting with `differs` or `missing` name `<case>/<variant>/<input> <cast> #<member>`; `--diff` adds the unified diff. Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source`. The exit code is 0 even when scripts differ, and 2 when a case is invalid.
+`--root` defaults to `tests/data`. Members are found in the dump by number. A line per problem:
+
+- `differs <case>/<variant>/<input> <cast> #<member>`: the dump differs from the source; `--diff` adds the unified diff.
+- `missing <case>/<variant>/<input> <cast> #<member>`: no dump for the member.
+- `no-source <case>/<variant>/<input> <cast> #<member>`: the source or canonical file for the variant's syntax is absent.
+- `wrong-type <case>/<variant>/<input> <cast> #<member> (found <file>)`: the member's dump has another script type than its `type`.
+- `misplaced <case>/<variant>/<input> <cast> (found <folders>)`: the input has no dump folder named after the cast, only other ones.
+- `unmatched <case>/<variant>/<input>`: the input is neither the movie nor an external cast.
+- `unbuilt <case>/<variant>`: a declared variant has no `files/` or `expected/` folder; `unbuilt <case>/<variant>/<cast>`: the variant has no approved input for the cast (the movie for the internal cast).
+
+Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source, <n> misplaced, <n> wrong-type, <n> unbuilt`. The exit code is 0 even when scripts differ, and 2 when a case is invalid or there are no cases (for example when the submodule is not checked out).
 
 ## Feature inventory and coverage
 
-`inventory/<area>.json` in the corpus lists the Lingo features to cover: `{"area": "<area>", "entries": [...]}`. An entry has `name`, `kind` (`construct keyword command function property event constant operator`), `versions` (`min`, `max`), `sources` (list of strings, may be empty), optional `note`, and a non-empty list of `forms`. A form has `id` (unique in its entry), `verbose`, `dot` (required when the form's range reaches d7, absent otherwise; repeat the text if identical), optional `canonical_verbose` / `canonical_dot` (a string, or an object keyed by first version), optional `versions` (within the entry's range) and `script_type` (`movie behavior parent member`, default `movie`).
+`inventory/<area>.json` in the corpus lists the Lingo features to cover: `{"area": "<area>", "entries": [...]}`. An entry has `name`, `kind` (`construct keyword command function property event constant operator`), `versions` (`min`, `max`), `sources` (list of strings, may be empty), optional `note`, and a non-empty list of `forms`. A form has `id` (unique in its entry, without `/`), `verbose`, `dot` (required when the form's range reaches d7, absent otherwise; repeat the text if identical), optional `canonical_verbose` / `canonical_dot` (a string, or an object keyed by first version), optional `versions` (within the entry's range) and `script_type` (`movie behavior parent member`, default `movie`).
 
-A case member links itself to forms with `"covers": ["<area>/<entry name>/<form id>", ...]`. A form is covered when a member covers it and that case's `versions` include the form's range and its `syntaxes` include `dot` if the range reaches d7.
+A case member links itself to forms with `"covers": ["<area>/<entry name>/<form id>", ...]`. A form is covered when a member of the form's `script_type` covers it, and that case's `versions` include the form's range and its `syntaxes` include `verbose`, and `dot` if the range reaches d7.
 
 ```
 tests/coverage.py [--root DIR] [--check-format]
 ```
 
-`--root` defaults to `tests/data`. It prints one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered`, and exits 1 on any error or gap. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).
+`--root` defaults to `tests/data`. It prints the source report's `unbuilt` lines (and the errors of any invalid case), one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered, <n> unbuilt`, and exits 1 on any error, gap or unbuilt variant. It exits 2 when there is no `inventory/` folder, no inventory file, or no form in them. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).
 
 ## Generated cases
 
@@ -103,6 +115,6 @@ tests/coverage.py [--root DIR] [--check-format]
 tests/generate_cases.py [--root DIR] [--max-members N]
 ```
 
-Forms are grouped by area and version range into `cases/gen-<area>-<min>-<max>/` (dots in versions become `_`; a group with more than `--max-members` members, default 40, continues in `-2`, `-3`, …). Each case is a movie `GEN.dir` with one internal cast `Internal`, and one member per entry and script type, numbered from 1 in entry-name order. The member is named after the entry, or `entry<number>` when the entry name is not a valid member name or is longer than 31 characters. Its source is `m<number>.ls`: the forms as statements, in form-id order, in `on test<number>` (movie script), `on new me` … `return me` (parent) or `on mouseUp me` (behavior, member); an `event` form is a whole handler. Dot sources are written when the range reaches d7. Forms with `canonical_verbose` or `canonical_dot` give the member a canonical file, `m<number>.canonical.ls`, or `m<number>.<version>.ls` per version key.
+Forms are grouped by area and version range into `cases/gen-<area>-<min>-<max>/` (dots in versions become `_`; a group with more than `--max-members` members, default 40, continues in `-2`, `-3`, …). Each case is a movie `GEN.dir` with one internal cast `Internal`, and one member per entry and script type, numbered from 1 in entry-name order when the case is first generated. After that a member keeps its case and number (matched by its `covers` keys): a new entry gets the next number in the first case of its group with room, or starts a new case, so only that case changes; a removed entry leaves a gap. A member whose range changes moves to its new group's case. The member is named after the entry, or `entry<number>` when the entry name is not a valid member name or is longer than 31 characters. Its source is `m<number>.ls`: the forms as statements, in form-id order, in `on test<number>` (movie script), `on new me` … `return me` (parent) or `on mouseUp me` (behavior, member); an `event` form is a whole handler. Dot sources are written when the range reaches d7. Forms with `canonical_verbose` or `canonical_dot` give the member a canonical file, `m<number>.canonical.ls`, or `m<number>.<version>.ls` per version key.
 
 The generator is deterministic. It only writes `case.json` and `source/` of `gen-*` cases, and never `files/` or `expected/`. A `gen-*` case that no longer has forms loses its `case.json` and `source/`; if it still holds built movies it is listed as `stale`, to delete by hand. It refuses to run on an invalid inventory. It prints `changed <case>: rebuild with alchemist build --rebuild` for each case whose sources changed (build those, then regenerate and report as in the authoring loop), and `<n> cases, <n> changed`. Do not edit a generated case by hand: change the inventory and run the generator again.

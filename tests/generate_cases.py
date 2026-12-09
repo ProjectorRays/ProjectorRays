@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from harness.generate import (  # noqa: E402
-    hand_written_covers, plan_cases, stale_cases, write_cases)
+    existing_members, hand_written_covers, plan_cases, stale_cases, write_cases)
 from harness.inventory import check_inventory, load_inventory  # noqa: E402
 
 
@@ -30,7 +30,8 @@ def main(argv=None) -> int:
     if errors:
         return 1
     specs = plan_cases(load_inventory(args.root), args.max_members,
-                       hand_written_covers(args.root))
+                       hand_written_covers(args.root),
+                       existing_members(args.root / "cases"))
     names = {s.name for s in specs}
     changed = write_cases(specs, args.root / "cases")
     for name in changed:

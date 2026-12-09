@@ -1,8 +1,9 @@
 """Feature inventory (inventory/<area>.json) and the coverage check.
 
 Each entry lists the forms a construct, command, function, ... can take. A form
-is covered when a case member names it in "covers" and the case spans the form's
-versions (and the dot syntax, when the form reaches d7).
+is covered when a case member of the form's script type names it in "covers",
+and the case spans the form's versions and has the verbose syntax (and the dot
+syntax, when the form reaches d7).
 """
 
 from __future__ import annotations
@@ -107,6 +108,8 @@ def _check_form(form, where, entry_bounds, ids, err):
     fid = form.get("id")
     if not _nonempty(fid):
         err("%s: id must be a non-empty string" % where)
+    elif "/" in fid:
+        err("%s: id %r must not contain /, which separates a covers key" % (where, fid))
     elif fid in ids:
         err("%s: duplicate form id %r" % (where, fid))
     else:
@@ -138,6 +141,7 @@ def _load_files(root: Path, errors: List[str]):
     """Yields (file name, data) for each readable inventory file."""
     folder = Path(root) / "inventory"
     if not folder.is_dir():
+        errors.append("inventory/: no such folder in %s" % root)
         return
     for path in sorted(folder.glob("*.json")):
         try:
@@ -233,7 +237,8 @@ def load_inventory(root: Path) -> List[Form]:
 
 
 def _case_covers(root: Path):
-    """Yields (case name, covers key, min, max, syntaxes) for each link."""
+    """Yields (case name, covers key, (min, max), syntaxes, member type) for
+    each link."""
     cases = Path(root) / "cases"
     if not cases.is_dir():
         return
@@ -252,7 +257,7 @@ def _case_covers(root: Path):
                 covers = member.get("covers") if isinstance(member, dict) else None
                 for key in covers if isinstance(covers, list) else []:
                     if isinstance(key, str):
-                        yield case_dir.name, key, bounds, syntaxes
+                        yield case_dir.name, key, bounds, syntaxes, member.get("type")
 
 
 def coverage(root: Path) -> List[str]:
@@ -261,13 +266,14 @@ def coverage(root: Path) -> List[str]:
     by_key = {f.key: f for f in forms}
     covered = set()
     lines: List[str] = []
-    for case, key, bounds, syntaxes in _case_covers(root):
+    for case, key, bounds, syntaxes, member_type in _case_covers(root):
         form = by_key.get(key)
         if form is None:
             lines.append("unknown covers key %s in case %s" % (key, case))
             continue
         if bounds[0] <= form.min and form.max <= bounds[1] and \
-                ("dot" in syntaxes or form.max < D7):
+                "verbose" in syntaxes and ("dot" in syntaxes or form.max < D7) and \
+                member_type == form.script_type:
             covered.add(key)
     for form in forms:
         if form.key not in covered:

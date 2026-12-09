@@ -51,6 +51,13 @@ add_input_tests("${CMAKE_CURRENT_SOURCE_DIR}" "")
 if(NOT PROJECTORRAYS_TEST_CORPUS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/cases")
 	set(PROJECTORRAYS_TEST_CORPUS "${CMAKE_CURRENT_SOURCE_DIR}/data")
 endif()
+if(NOT PROJECTORRAYS_TEST_CORPUS AND EXISTS "${PROJECT_SOURCE_DIR}/.gitmodules")
+	file(READ "${PROJECT_SOURCE_DIR}/.gitmodules" gitmodules)
+	if(gitmodules MATCHES "path = tests/data")
+		message(WARNING "tests/data/cases is missing, so the corpus tests are left out. "
+			"Check out the test-data submodule: git submodule update --init tests/data")
+	endif()
+endif()
 if(PROJECTORRAYS_TEST_CORPUS)
 	add_test(NAME corpus-case-format
 		COMMAND "${Python3_EXECUTABLE}" "${RUN_TESTS}" --check-cases --root "${PROJECTORRAYS_TEST_CORPUS}"

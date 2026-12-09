@@ -3,8 +3,10 @@
 Forms are grouped by area and version range into cases named
 gen-<area>-<min>-<max>[-<k>], each a movie GEN.dir with one internal cast.
 A member holds the forms of one entry and script type, as statements in one
-handler. Output is deterministic, and only gen-* cases' case.json and source/
-are ever written or removed.
+handler. A member keeps its case and number once generated, so adding an entry
+changes (and needs rebuilding) only the case it lands in. Output is
+deterministic, and only gen-* cases' case.json and source/ are ever written or
+removed.
 """
 
 from __future__ import annotations
@@ -45,12 +47,12 @@ class CaseSpec:
 
 def hand_written_covers(root: Path) -> Set[str]:
     """Every covers key of a case not made by the generator."""
-    return {key for case, key, _, _ in _case_covers(root)
+    return {key for case, key, _, _, _ in _case_covers(root)
             if not case.startswith(PREFIX)}
 
 
-# Old Director versions may truncate or reject longer member names, and the
-# source report pairs members by name.
+# Old Director versions may truncate or reject longer member names. The source
+# report pairs dumps with members by number, so a fallback name is harmless.
 MAX_MEMBER_NAME = 31
 
 
@@ -61,12 +63,49 @@ def _member_name(entry: str, number: int) -> str:
     return "entry%d" % number
 
 
+def existing_members(cases_dir: Path) -> Dict[str, Tuple[str, int]]:
+    """Covers key -> (case, member number) in the gen-* cases already written."""
+    found: Dict[str, Tuple[str, int]] = {}
+    cases_dir = Path(cases_dir)
+    if not cases_dir.is_dir():
+        return found
+    for case_dir in sorted(cases_dir.iterdir()):
+        if not case_dir.name.startswith(PREFIX):
+            continue
+        try:
+            with open(case_dir / "case.json", encoding="utf-8") as f:
+                members = json.load(f)["casts"][0]["members"]
+            for member in members:
+                for key in member["covers"]:
+                    found.setdefault(key, (case_dir.name, member["number"]))
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            continue
+    return found
+
+
+def _case_index(name: str, base: str) -> Optional[int]:
+    """k for a case named base (1) or base-<k> (k >= 2), else None."""
+    if name == base:
+        return 1
+    rest = name[len(base) + 1:] if name.startswith(base + "-") else ""
+    return int(rest) if rest.isdigit() and int(rest) >= 2 else None
+
+
 def plan_cases(forms: List[Form], max_members: int = 40,
-               covered: Iterable[str] = ()) -> List[CaseSpec]:
-    """Cases for the forms whose key is not in covered (hand-written covers)."""
+               covered: Iterable[str] = (),
+               existing: Optional[Dict[str, Tuple[str, int]]] = None
+               ) -> List[CaseSpec]:
+    """Cases for the forms whose key is not in covered (hand-written covers).
+
+    existing (from existing_members) keeps each member that is still in its
+    case's group at its case and number. New members fill the first case with
+    room, in entry-name order, after its highest number; a new case is started
+    when every case is full.
+    """
     if max_members < 1:
         raise ValueError("max_members must be at least 1")
     covered = set(covered)
+    existing = existing or {}
     todo = sorted((f for f in forms if f.key not in covered),
                   key=lambda f: (f.area, f.min, f.max, f.entry, f.script_type, f.id))
     specs = []
@@ -76,9 +115,27 @@ def plan_cases(forms: List[Form], max_members: int = 40,
         base = "%s%s-%s-%s" % (PREFIX, area, versions[0].replace(".", "_"),
                                versions[1].replace(".", "_"))
         syntaxes = ["verbose", "dot"] if hi >= D7 else ["verbose"]
-        for k, start in enumerate(range(0, len(scripts), max_members), 1):
+        placed: Dict[int, Dict[int, List[Form]]] = {}  # k -> number -> forms
+        new = []
+        for script in scripts:
+            for form in _by_id(script):
+                case, number = existing.get(form.key, (None, None))
+                k = _case_index(case, base) if case else None
+                if k is not None and number not in placed.setdefault(k, {}):
+                    placed[k][number] = script
+                    break
+            else:
+                new.append(script)
+        k = 1
+        for script in new:
+            while len(placed.setdefault(k, {})) >= max_members:
+                k += 1
+            placed[k][max(placed[k], default=0) + 1] = script
+        for k in sorted(placed):
+            if not placed[k]:
+                continue
             members = [MemberSpec(n, _member_name(s[0].entry, n), s[0].script_type, s)
-                       for n, s in enumerate(scripts[start:start + max_members], 1)]
+                       for n, s in sorted(placed[k].items())]
             name = base if k == 1 else "%s-%d" % (base, k)
             specs.append(CaseSpec(name, versions, list(syntaxes), members))
     return specs

@@ -1,6 +1,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,7 +10,8 @@ from unittest import mock
 from pathlib import Path
 
 from harness.sourcematch import (
-    Result, cast_dump_dir, check_case, find_dump, normalize)
+    Result, cast_dump_dir, check_case, find_dump, normalize, script_prefix,
+    unbuilt)
 from harness.snapshot import (
     DecompileError,
     NoApprovedOutput,
@@ -22,9 +24,10 @@ from harness.snapshot import (
 from harness.casefmt import canonical_file, check_cases, validate_case
 from harness.inventory import Form, check_inventory, coverage, load_inventory
 from harness.generate import (
-    hand_written_covers, plan_cases, render_script, write_cases)
+    existing_members, hand_written_covers, plan_cases, render_script, write_cases)
 from harness.discovery import TestInput, expected_dir_for, find_inputs
-from harness.variants import Variant, parse_variant, version_index
+from harness.variants import (
+    NO_BUILD, Variant, case_variants, parse_variant, version_index)
 
 
 class VariantTests(unittest.TestCase):
@@ -65,6 +68,17 @@ class VariantTests(unittest.TestCase):
         self.assertLess(version_index("d6.5"), version_index("d7"))
         self.assertLess(version_index("d8.5"), version_index("d9"))
         self.assertLess(version_index("d9"), version_index("d12"))
+
+    def test_case_variants(self):
+        self.assertEqual(NO_BUILD, {("d4", "win")})
+        self.assertEqual(case_variants("d4", "d5", ["verbose"]), [
+            "d4-mac-verbose", "d4.0.4-win-verbose", "d4.0.4-mac-verbose",
+            "d5-win-verbose", "d5-mac-verbose"])
+        self.assertEqual(case_variants("d6.5", "d7", ["verbose", "dot"]), [
+            "d6.5-win-verbose", "d6.5-mac-verbose", "d7-win-verbose",
+            "d7-win-dot", "d7-mac-verbose", "d7-mac-dot"])
+        self.assertEqual(case_variants("d7", "d7", ["dot"]),
+                         ["d7-win-dot", "d7-mac-dot"])
 
     def test_version_index_unknown(self):
         with self.assertRaises(ValueError):
@@ -411,6 +425,17 @@ class CaseFormatTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("dot", errors[0])
 
+    def test_verbose_required_before_d7(self):
+        self.data["syntaxes"] = ["dot"]
+        (self.case / "files" / "d5-win-verbose").rmdir()
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("verbose", errors[0])
+        self.data["versions"]["min"] = "d7"
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
     def test_versions_min_after_max(self):
         self.data["versions"] = {"min": "d8", "max": "d5"}
         self.write_json()
@@ -595,13 +620,15 @@ class SourceMatchTests(unittest.TestCase):
                        "members": self.members}]
         self.movie = "movie.dir"
         self.syntaxes = ["verbose"]
+        self.versions = {"min": "d4", "max": "d12"}
 
     def build(self, source=None, approved=None, variant="d5-win-verbose",
-              input_name="movie.dir", cast="Internal", extra_sources=None):
+              input_name="movie.dir", cast="Internal", extra_sources=None,
+              dump_name="MovieScript 1 - init.ls"):
         """Writes case.json, source files and one approved dump."""
         self.case.mkdir(parents=True, exist_ok=True)
         (self.case / "case.json").write_text(json.dumps({
-            "description": "demo", "versions": {"min": "d4", "max": "d12"},
+            "description": "demo", "versions": self.versions,
             "syntaxes": self.syntaxes, "movie": self.movie, "casts": self.casts}))
         syntax = variant.rsplit("-", 1)[1]
         for cast_def in self.casts:
@@ -626,22 +653,26 @@ class SourceMatchTests(unittest.TestCase):
         if approved is not None:
             d = self.case / "expected" / variant / input_name / "casts" / cast
             d.mkdir(parents=True, exist_ok=True)
-            (d / "MovieScript 1 - init.ls").write_bytes(
+            (d / dump_name).write_bytes(
                 approved if isinstance(approved, bytes) else approved.encode())
         return self.case
 
+    def built(self):
+        """check_case without the unbuilt variants the demo case declares."""
+        return [r for r in check_case(self.case) if r.status != "unbuilt"]
+
     def statuses(self):
-        return [r.status for r in check_case(self.case)]
+        return [r.status for r in self.built()]
 
     def test_match(self):
         self.build(approved="on x\nend\n")
-        results = check_case(self.case)
+        results = self.built()
         self.assertEqual(results, [Result("demo", "d5-win-verbose", "movie.dir",
                                           "Internal", 1, "match")])
 
     def test_differs_has_diff(self):
         self.build(approved="on y\nend\n")
-        (result,) = check_case(self.case)
+        (result,) = self.built()
         self.assertEqual(result.status, "differs")
         self.assertIn("-on x", result.diff)
         self.assertIn("+on y", result.diff)
@@ -651,11 +682,11 @@ class SourceMatchTests(unittest.TestCase):
         self.build(approved="B\n", variant="d5-win-verbose",
                    extra_sources={"a.ls": "A\n", "b.ls": "B\n"})
         self.assertEqual(self.statuses(), ["match"])
-        self.build(approved="A\n", variant="d4-win-verbose",
+        self.build(approved="A\n", variant="d4-mac-verbose",
                    extra_sources={"a.ls": "A\n", "b.ls": "B\n"})
-        got = {r.variant: r.status for r in check_case(self.case)}
+        got = {r.variant: r.status for r in self.built()}
         self.assertEqual(got, {"d5-win-verbose": "match",
-                               "d4-win-verbose": "match"})
+                               "d4-mac-verbose": "match"})
 
     def test_crlf_and_trailing_space_ignored(self):
         self.build(source="on x  \nend\n\n\n", approved="on x\r\nend \r\n")
@@ -699,10 +730,90 @@ class SourceMatchTests(unittest.TestCase):
     def test_cast_dump_dir(self):
         inp = Path(self._tmp.name) / "in"
         (inp / "casts" / "Only").mkdir(parents=True)
-        self.assertEqual(cast_dump_dir(inp, "Other"), inp / "casts" / "Only")
-        (inp / "casts" / "Two").mkdir()
+        # A single folder of another name is not taken for the cast.
         self.assertIsNone(cast_dump_dir(inp, "Other"))
-        self.assertEqual(cast_dump_dir(inp, "Two"), inp / "casts" / "Two")
+        self.assertEqual(cast_dump_dir(inp, "Only"), inp / "casts" / "Only")
+
+    def test_misplaced_cast_folder(self):
+        self.build(approved="on x\nend\n", cast="Untitled")
+        self.assertEqual(self.built(), [Result(
+            "demo", "d5-win-verbose", "movie.dir", "Internal", 0, "misplaced",
+            detail="Untitled")])
+        out = self.run_cli().stdout.splitlines()
+        self.assertIn("misplaced demo/d5-win-verbose/movie.dir Internal (found Untitled)",
+                      out)
+        self.assertIn(" 1 misplaced,", out[-1])
+
+    def test_script_prefix(self):
+        table = {("movie", "d4"): "MovieScript", ("movie", "d12"): "MovieScript",
+                 ("behavior", "d4"): "ScoreScript", ("behavior", "d5"): "ScoreScript",
+                 ("behavior", "d6"): "BehaviorScript",
+                 ("behavior", "d12"): "BehaviorScript",
+                 ("parent", "d4"): "ScoreScript", ("parent", "d4.0.4"): "ScoreScript",
+                 ("parent", "d5"): "ParentScript", ("parent", "d12"): "ParentScript",
+                 ("member", "d4"): "CastScript", ("member", "d12"): "CastScript"}
+        for (member_type, version), prefix in table.items():
+            self.assertEqual(script_prefix(member_type, version), prefix,
+                             (member_type, version))
+
+    def test_wrong_script_type(self):
+        self.members[0]["type"] = "behavior"
+        self.build(approved="on x\nend\n", variant="d6-win-verbose",
+                   dump_name="MovieScript 1 - init.ls")
+        (result,) = self.built()
+        self.assertEqual((result.status, result.detail),
+                         ("wrong-type", "MovieScript 1 - init.ls"))
+        out = self.run_cli().stdout.splitlines()
+        self.assertIn("wrong-type demo/d6-win-verbose/movie.dir Internal #1 "
+                      "(found MovieScript 1 - init.ls)", out)
+        self.assertIn(" 1 wrong-type,", out[-1])
+        self.build(approved="on x\nend\n", variant="d6-win-verbose",
+                   dump_name="BehaviorScript 1 - init.ls")
+        (self.case / "expected" / "d6-win-verbose" / "movie.dir" / "casts" / "Internal"
+         / "MovieScript 1 - init.ls").unlink()
+        self.assertEqual(self.statuses(), ["match"])
+        self.build(approved="on x\nend\n", variant="d5-win-verbose",
+                   dump_name="ScoreScript 1 - init.ls")
+        self.assertEqual(self.statuses(), ["match", "match"])
+
+    def test_unbuilt_variants(self):
+        self.versions = {"min": "d6.5", "max": "d7"}
+        self.syntaxes = ["verbose", "dot"]
+        self.build(approved="on x\nend\n", variant="d7-win-dot")
+        # Built but not approved yet is unbuilt too.
+        (self.case / "files" / "d7-mac-verbose").mkdir()
+        want = ["d6.5-win-verbose", "d6.5-mac-verbose", "d7-win-verbose",
+                "d7-mac-verbose", "d7-mac-dot"]
+        self.assertEqual(unbuilt(self.case), [
+            Result("demo", v, "", "", 0, "unbuilt") for v in want])
+        self.assertEqual([(r.variant, r.status) for r in check_case(self.case)],
+                         [(v, "unbuilt") for v in want] + [("d7-win-dot", "match")])
+        out = self.run_cli().stdout.splitlines()
+        self.assertEqual(out[:5], ["unbuilt demo/%s" % v for v in want])
+        self.assertEqual(out[-1], "1 match, 0 differ, 0 missing, 0 unmatched, "
+                         "0 no-source, 0 misplaced, 0 wrong-type, 5 unbuilt")
+
+    def test_d4_win_never_unbuilt(self):
+        self.versions = {"min": "d4", "max": "d4"}
+        self.build(approved="on x\nend\n", variant="d4-mac-verbose")
+        self.assertEqual(unbuilt(self.case), [])
+
+    def test_unbuilt_external_cast(self):
+        self.versions = {"min": "d5", "max": "d5"}
+        self.casts.append({"name": "lib", "external": True, "members": [
+            {"number": 1, "name": "init", "type": "movie", "source": "init.ls"}]})
+        for variant in ("d5-win-verbose", "d5-mac-verbose"):
+            self.build(approved="on x\nend\n", variant=variant)
+        self.build(approved="on x\nend\n", variant="d5-mac-verbose",
+                   input_name="LIB.CCT", cast="lib")
+        self.assertEqual(unbuilt(self.case), [
+            Result("demo", "d5-win-verbose", "", "lib", 0, "unbuilt")])
+        self.assertIn("unbuilt demo/d5-win-verbose/lib", self.run_cli().stdout)
+        # So is a movie with no approved output.
+        shutil.rmtree(self.case / "expected" / "d5-mac-verbose" / "movie.dir")
+        self.assertEqual(unbuilt(self.case), [
+            Result("demo", "d5-win-verbose", "", "lib", 0, "unbuilt"),
+            Result("demo", "d5-mac-verbose", "", "Internal", 0, "unbuilt")])
 
     def test_normalize(self):
         self.assertEqual(normalize("a \r\nb\rc\n\n\n"), "a\nb\nc\n")
@@ -711,17 +822,19 @@ class SourceMatchTests(unittest.TestCase):
         self.casts.append({"name": "lib", "external": True, "members": [
             {"number": 1, "name": "init", "type": "movie", "source": "init.ls"}]})
         self.build(approved="on x\nend\n", input_name="lib.cct", cast="lib")
-        (result,) = check_case(self.case)
+        (result,) = self.built()
         self.assertEqual((result.cast, result.input, result.status),
                          ("lib", "lib.cct", "match"))
 
     def test_unrelated_input_unmatched(self):
+        self.versions = {"min": "d5", "max": "d5"}
         self.build(approved="on x\nend\n", input_name="other.dxr")
-        self.assertEqual(check_case(self.case), [Result(
+        self.assertEqual(self.built(), [Result(
             "demo", "d5-win-verbose", "other.dxr", "", 0, "unmatched")])
         out = self.run_cli().stdout.splitlines()
-        self.assertEqual(out[0], "unmatched demo/d5-win-verbose/other.dxr")
-        self.assertEqual(out[-1], "0 match, 0 differ, 0 missing, 1 unmatched, 0 no-source")
+        self.assertIn("unmatched demo/d5-win-verbose/other.dxr", out)
+        self.assertEqual(out[-1], "0 match, 0 differ, 0 missing, 1 unmatched, "
+                         "0 no-source, 0 misplaced, 0 wrong-type, 2 unbuilt")
 
     def test_missing_source_is_no_source(self):
         self.build(approved="on x\nend\n")
@@ -738,16 +851,30 @@ class SourceMatchTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def test_cli_summary_and_exit_code(self):
+        self.versions = {"min": "d5", "max": "d5"}
         self.build(approved="on y\nend\n")
         result = self.run_cli()
         self.assertEqual(result.returncode, 0)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[0], "differs demo/d5-win-verbose/movie.dir Internal #1")
-        self.assertEqual(lines[-1], "0 match, 1 differ, 0 missing, 0 unmatched, 0 no-source")
+        self.assertEqual(lines, [
+            "unbuilt demo/d5-mac-verbose",
+            "differs demo/d5-win-verbose/movie.dir Internal #1",
+            "0 match, 1 differ, 0 missing, 0 unmatched, 0 no-source, "
+            "0 misplaced, 0 wrong-type, 1 unbuilt"])
         self.assertNotIn("+on y", result.stdout)
         self.assertIn("+on y", self.run_cli("--diff").stdout)
         self.assertEqual(self.run_cli("--filter", "nomatch").stdout.splitlines()[-1],
-                         "0 match, 0 differ, 0 missing, 0 unmatched, 0 no-source")
+                         "0 match, 0 differ, 0 missing, 0 unmatched, 0 no-source, "
+                         "0 misplaced, 0 wrong-type, 0 unbuilt")
+
+    def test_cli_nothing_to_check_exits_2(self):
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no cases", result.stdout)
+        (self.root / "cases").mkdir(parents=True)
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no cases", result.stdout)
 
     def test_cli_invalid_case_exits_2(self):
         self.build(approved="on x\nend\n")
@@ -816,6 +943,32 @@ class InventoryTests(unittest.TestCase):
         self.form["extra"] = 1
         self.assertTrue(any("extra" in e for e in self.errors()))
 
+    def test_area_must_match_file_name(self):
+        write_json(self.root / "inventory" / "constructs.json",
+                   {"area": "commands", "entries": [self.entry]})
+        errors = check_inventory(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not match the file name", errors[0])
+
+    def test_canonical_dot_needs_dot(self):
+        self.entry["versions"]["max"] = "d6.5"
+        del self.form["dot"]
+        self.form["canonical_dot"] = "x = 1"
+        self.assertTrue(any("canonical_dot needs dot" in e for e in self.errors()))
+
+    def test_form_id_without_slash(self):
+        self.form["id"] = "a/b"
+        errors = self.errors()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("/", errors[0])
+        self.assertEqual(load_inventory(self.root), [])
+
+    def test_missing_inventory_folder(self):
+        shutil.rmtree(self.root / "inventory")
+        errors = check_inventory(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("inventory", errors[0])
+
     def test_canonical_by_version_in_inventory(self):
         self.form["canonical_verbose"] = {"d4": "set x to 1", "d7": "set x to 2"}
         self.form["canonical_dot"] = "x = 1"
@@ -839,13 +992,29 @@ class CoverageTests(unittest.TestCase):
                                     "dot": "x = 1"}]}]})
         self.key = "constructs/assignment/basic"
 
-    def case(self, covers, vmin="d4", vmax="d12", syntaxes=("verbose", "dot")):
+    def case(self, covers, vmin="d4", vmax="d12", syntaxes=("verbose", "dot"),
+             member_type="movie"):
         write_json(self.root / "cases" / "c1" / "case.json", {
             "description": "d", "versions": {"min": vmin, "max": vmax},
             "syntaxes": list(syntaxes),
             "casts": [{"name": "Internal", "external": False, "members": [
-                {"number": 1, "name": "m", "type": "movie", "source": "m.ls",
+                {"number": 1, "name": "m", "type": member_type, "source": "m.ls",
                  "covers": covers}]}]})
+
+    def build_all(self, vmin="d4", vmax="d12", syntaxes=("verbose", "dot")):
+        """Gives c1 sources, and files/ and expected/ for every variant."""
+        for syntax in syntaxes:
+            path = self.root / "cases" / "c1" / "source" / syntax / "Internal" / "m.ls"
+            path.parent.mkdir(parents=True)
+            path.write_text("on m\nend\n")
+        for variant in case_variants(vmin, vmax, syntaxes):
+            for parent in ("files", "expected"):
+                (self.root / "cases" / "c1" / parent / variant).mkdir(parents=True)
+
+    def run_cli(self, *args):
+        cli = str(Path(__file__).resolve().parent / "coverage.py")
+        return subprocess.run([sys.executable, cli, "--root", str(self.root)]
+                              + list(args), capture_output=True, text=True)
 
     def test_coverage_gap_reported(self):
         lines = coverage(self.root)
@@ -869,6 +1038,18 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0].startswith("uncovered"))
 
+    def test_not_covered_without_verbose_syntax(self):
+        self.case([self.key], syntaxes=("dot",))
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_not_covered_by_other_script_type(self):
+        self.case([self.key], member_type="parent")
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
     def test_unknown_covers_key(self):
         self.case([self.key, "constructs/assignment/nope"])
         lines = coverage(self.root)
@@ -878,18 +1059,46 @@ class CoverageTests(unittest.TestCase):
 
     def test_cli(self):
         self.case([self.key])
-        cli = str(Path(__file__).resolve().parent / "coverage.py")
-        r = subprocess.run([sys.executable, cli, "--root", str(self.root)],
-                           capture_output=True, text=True)
+        self.build_all()
+        r = self.run_cli()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("1 forms, 1 covered", r.stdout)
-        self.case([])
-        r = subprocess.run([sys.executable, cli, "--root", str(self.root)],
-                           capture_output=True, text=True)
+        self.assertEqual(r.stdout.splitlines(), ["1 forms, 1 covered, 0 unbuilt"])
+        self.case([])  # invalid: covers must not be empty
+        r = self.run_cli()
         self.assertEqual(r.returncode, 1)
-        r = subprocess.run([sys.executable, cli, "--root", str(self.root),
-                            "--check-format"], capture_output=True, text=True)
+        self.assertIn("c1: casts[0].members[0]: covers must be", r.stdout)
+        self.case(["constructs/assignment/other"])
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("uncovered " + self.key, r.stdout)
+        r = self.run_cli("--check-format")
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_cli_unbuilt_fails(self):
+        self.case([self.key])
+        self.build_all()
+        shutil.rmtree(self.root / "cases" / "c1" / "expected" / "d8-mac-dot")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout.splitlines(), [
+            "unbuilt c1/d8-mac-dot", "1 forms, 1 covered, 1 unbuilt"])
+
+    def test_cli_nothing_to_check_exits_2(self):
+        shutil.rmtree(self.root / "inventory")
+        for args in ((), ("--check-format",)):
+            r = self.run_cli(*args)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("no inventory", r.stdout)
+        (self.root / "inventory").mkdir()
+        for args in ((), ("--check-format",)):
+            r = self.run_cli(*args)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("no inventory", r.stdout)
+        write_json(self.root / "inventory" / "constructs.json",
+                   {"area": "constructs", "entries": []})
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("no forms", r.stdout)
 
 
 def gen_form(entry, fid="basic", area="constants", vmin="d4", vmax="d12",
@@ -930,8 +1139,22 @@ class GenerateTests(unittest.TestCase):
 
     def generate(self, max_members=40):
         forms = load_inventory(self.root)
-        specs = plan_cases(forms, max_members, hand_written_covers(self.root))
+        specs = plan_cases(forms, max_members, hand_written_covers(self.root),
+                           existing_members(self.cases))
         return write_cases(specs, self.cases)
+
+    def members(self, name):
+        return [(m["number"], m["name"])
+                for m in self.case_json(name)["casts"][0]["members"]]
+
+    def add_entry(self, name, vmin="d4", vmax="d12"):
+        form = {"id": "put", "verbose": "put %s into x" % name}
+        if version_index(vmax) >= version_index("d7"):
+            form["dot"] = form["verbose"]
+        self.entries.append({"name": name, "kind": "constant",
+                             "versions": {"min": vmin, "max": vmax},
+                             "sources": [], "forms": [form]})
+        self.write_inventory()
 
     def tree(self):
         return {str(p.relative_to(self.root)): p.read_bytes()
@@ -967,6 +1190,67 @@ class GenerateTests(unittest.TestCase):
             "gen-constants-d4-d12", "gen-constants-d4-d12-2", "gen-constants-d4-d12-3"])
         self.assertEqual([[(m.number, m.name) for m in s.members] for s in specs],
                          [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")], [(1, "E")]])
+
+    def test_inserted_entry_keeps_existing_numbers(self):
+        self.add_entry("TAB")
+        self.generate()
+        case = self.cases / "gen-constants-d4-d12"
+        before = {p: p.read_bytes() for p in (case / "source").rglob("*")
+                  if p.is_file()}
+        self.assertEqual(self.members(case.name), [(1, "EMPTY"), (2, "TAB")])
+        self.add_entry("BACKSPACE")  # sorts first
+        self.assertEqual(self.generate(), [case.name])
+        self.assertEqual(self.members(case.name),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "BACKSPACE")])
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(), data, path)
+        self.assertEqual(
+            (case / "source" / "verbose" / "Internal" / "m3.ls").read_text(),
+            "on test3\n  put BACKSPACE into x\nend\n")
+        self.assertEqual(self.generate(), [])
+
+    def test_inserted_entry_does_not_cross_split(self):
+        self.entries[:] = []
+        for name in ("E", "D", "C", "B", "A"):
+            self.add_entry(name)
+        self.generate(max_members=2)
+        names = ["gen-constants-d4-d12", "gen-constants-d4-d12-2",
+                 "gen-constants-d4-d12-3"]
+        self.assertEqual([self.members(n) for n in names],
+                         [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")], [(1, "E")]])
+        self.add_entry("0")
+        self.assertEqual(self.generate(max_members=2), ["gen-constants-d4-d12-3"])
+        self.assertEqual([self.members(n) for n in names],
+                         [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")],
+                          [(1, "E"), (2, "0")]])
+        # A full set of cases continues in a new one.
+        self.add_entry("00")
+        self.assertEqual(self.generate(max_members=2), ["gen-constants-d4-d12-4"])
+        self.assertEqual(self.members("gen-constants-d4-d12-4"), [(1, "00")])
+
+    def test_removed_entry_leaves_others_numbered(self):
+        self.add_entry("TAB")
+        self.add_entry("ZERO")
+        self.generate()
+        del self.entries[0]  # EMPTY, member 1
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["gen-constants-d4-d12"])
+        self.assertEqual(self.members("gen-constants-d4-d12"), [(2, "TAB"), (3, "ZERO")])
+        self.add_entry("QUOTE")
+        self.generate()
+        self.assertEqual(self.members("gen-constants-d4-d12"),
+                         [(2, "TAB"), (3, "ZERO"), (4, "QUOTE")])
+
+    def test_entry_moving_range_leaves_its_case(self):
+        self.add_entry("TAB")
+        self.generate()
+        self.entries[1]["versions"] = {"min": "d4", "max": "d12"}  # PI
+        self.entries[1]["forms"][0]["dot"] = "put PI into x"
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["gen-constants-d4-d12",
+                                           "gen-constants-d5-d6_5"])
+        self.assertEqual(self.members("gen-constants-d4-d12"),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "PI")])
 
     def test_unsafe_entry_name_gets_safe_member_name(self):
         forms = [gen_form("/", verbose="set x to 4 / 2", kind="operator"),
@@ -1153,6 +1437,16 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(out[0], "removed gen-constants-d5-d6_5")
         self.assertIn("stale gen-constants-d5-d6_5", out[1])
         self.assertEqual(out[-1], "1 cases, 1 changed")
+
+    def test_cli_keeps_member_numbers(self):
+        self.add_entry("TAB")
+        self.run_cli()
+        self.add_entry("BACKSPACE")
+        self.assertEqual(self.run_cli().stdout.splitlines(), [
+            "changed gen-constants-d4-d12: rebuild with alchemist build --rebuild",
+            "2 cases, 1 changed"])
+        self.assertEqual(self.members("gen-constants-d4-d12"),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "BACKSPACE")])
 
     def test_cli_refuses_invalid_inventory(self):
         self.entries[0]["kind"] = "gadget"

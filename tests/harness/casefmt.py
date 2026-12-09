@@ -76,6 +76,9 @@ def _check_syntaxes(data, bounds, err):
             good.append(syntax)
     if "dot" in good and bounds is not None and bounds[1] < version_index("d7"):
         err("dot syntax requires versions.max >= d7")
+    if good and "verbose" not in good and bounds is not None and \
+            bounds[0] < version_index("d7"):
+        err("verbose syntax is required when versions.min is before d7")
     return good
 
 
