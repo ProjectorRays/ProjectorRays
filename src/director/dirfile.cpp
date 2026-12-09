@@ -299,7 +299,7 @@ bool DirectorFile::readConfig() {
 	if (info) {
 		config = static_cast<ConfigChunk *>(getChunk(info->fourCC, info->id));
 		version = humanVersion(config->directorVersion);
-		dotSyntax = (version >= 700); // TODO: Check for verbose/dot syntax opcodes, allow users to toggle this
+		dotSyntax = (version >= 700); // TODO: Check for verbose/dot syntax opcodes
 
 		return true;
 	}

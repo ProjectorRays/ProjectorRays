@@ -21,6 +21,8 @@ Options::Options() {
 	addStringOption(false, kCmdDecompile, "output", "Output path. Default is chosen based on the input path.", "path", 'o');
 	addOption(false, kCmdAll, "dump-scripts", "Dump scripts.");
 
+	addEnumOption(false, kCmdDecompile, "syntax", "Lingo syntax of decompiled scripts in Director 7 and later (default: dot). Options are:", "name", {{"dot", kSyntaxDot, "Dot syntax, e.g. sprite(1).locH"}, {"verbose", kSyntaxVerbose, "Verbose syntax, e.g. the locH of sprite 1"}});
+
 	addCommand(kCmdVersion, "version", "Print the Director version with which the file was created.");
 	std::vector<EnumOptionInfo> versionStyles = {
 		{ "long",		kVersionStyleLong,		"Version including product name, e.g. \"Macromedia Director 8.0#178\" for 8.0" },
@@ -345,7 +347,7 @@ std::vector<std::pair<std::string, std::string>> Options::getOptionText(Command 
 			for (const EnumOptionInfo &enumInfo : info.enumInfo) {
 				std::string enumLeft = "         ";
 				enumLeft += enumInfo.name;
-				if (std::strcmp(enumInfo.name, info.def) == 0) {
+				if (info.def && std::strcmp(enumInfo.name, info.def) == 0) {
 					enumLeft += " (default)";
 				}
 				std::string enumRight = "        ";

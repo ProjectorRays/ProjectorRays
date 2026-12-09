@@ -30,6 +30,11 @@ enum VersionStyle {
 	kVersionStyleInternal
 };
 
+enum Syntax {
+	kSyntaxDot,
+	kSyntaxVerbose
+};
+
 class Options {
 private:
 	struct CommandInfo {

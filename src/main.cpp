@@ -82,6 +82,8 @@ bool processFile(fs::path input, IO::Options &options, bool outputIsDirectory) {
 	case IO::kCmdDecompile:
 		{
 			dir->config->unprotect();
+			if (options.hasOption("syntax") && version >= 700)
+				dir->dotSyntax = options.enumValue("syntax") == IO::kSyntaxDot;
 			dir->parseScripts();
 			if (options.hasOption("dump-scripts")) {
 				dir->dumpScripts(castsOutput);
