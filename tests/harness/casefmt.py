@@ -148,6 +148,11 @@ def _check_member(member, where, seen, err):
     if not _is_str(member.get("source")):
         err("%s: source must be a non-empty string" % where)
         ok = False
+    if "covers" in member:
+        covers = member["covers"]
+        if not isinstance(covers, list) or not covers or \
+                not all(_is_str(c) for c in covers):
+            err("%s: covers must be a non-empty list of non-empty strings" % where)
     return ok
 
 

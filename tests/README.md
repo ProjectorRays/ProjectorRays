@@ -82,3 +82,15 @@ tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
 ```
 
 `--root` defaults to `tests/data`. Lines starting with `differs` or `missing` name `<case>/<variant>/<input> <cast> #<member>`; `--diff` adds the unified diff. Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source`. The exit code is 0 even when scripts differ, and 2 when a case is invalid.
+
+## Feature inventory and coverage
+
+`inventory/<area>.json` in the corpus lists the Lingo features to cover: `{"area": "<area>", "entries": [...]}`. An entry has `name`, `kind` (`construct keyword command function property event constant operator`), `versions` (`min`, `max`), `sources` (list of strings, may be empty), optional `note`, and a non-empty list of `forms`. A form has `id` (unique in its entry), `verbose`, `dot` (required when the form's range reaches d7, absent otherwise; repeat the text if identical), optional `canonical_verbose` / `canonical_dot` (a string, or an object keyed by first version), optional `versions` (within the entry's range) and `script_type` (`movie behavior parent member`, default `movie`).
+
+A case member links itself to forms with `"covers": ["<area>/<entry name>/<form id>", ...]`. A form is covered when a member covers it and that case's `versions` include the form's range and its `syntaxes` include `dot` if the range reaches d7.
+
+```
+tests/coverage.py [--root DIR] [--check-format]
+```
+
+`--root` defaults to `tests/data`. It prints one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered`, and exits 1 on any error or gap. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).

@@ -55,5 +55,10 @@ if(PROJECTORRAYS_TEST_CORPUS)
 	add_test(NAME corpus-case-format
 		COMMAND "${Python3_EXECUTABLE}" "${RUN_TESTS}" --check-cases --root "${PROJECTORRAYS_TEST_CORPUS}"
 	)
+	if(EXISTS "${PROJECTORRAYS_TEST_CORPUS}/inventory")
+		add_test(NAME inventory-format
+			COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/coverage.py" --check-format --root "${PROJECTORRAYS_TEST_CORPUS}"
+		)
+	endif()
 	add_input_tests("${PROJECTORRAYS_TEST_CORPUS}" "corpus/")
 endif()
