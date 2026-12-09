@@ -72,3 +72,13 @@ This replaces each approved folder completely. Review the diff (`git diff tests/
 ## What can be committed
 
 Only files made by the team may be committed here: movies we created ourselves, and their sources. Never commit movies from other people or companies.
+
+## Source report
+
+The authored source is the truth; approved output is only a snapshot. `source_report.py` compares each approved `.ls` with the source (or canonical) text named in `case.json`, and lists the ones that differ, which are decompiler bugs:
+
+```
+tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
+```
+
+`--root` defaults to `tests/data`. Lines starting with `differs` or `missing` name `<case>/<variant>/<input> <cast> #<member>`; `--diff` adds the unified diff. Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing`. The exit code is 0 even when scripts differ, and 2 when a case is invalid.

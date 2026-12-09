@@ -566,3 +566,170 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from harness.sourcematch import (  # noqa: E402
+    Result, cast_dump_dir, check_case, find_dump, normalize)
+
+
+class SourceMatchTests(unittest.TestCase):
+    REPORT = Path(__file__).parent / "source_report.py"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "data"
+        self.case = self.root / "cases" / "demo"
+        self.members = [{"number": 1, "name": "init", "type": "movie",
+                         "source": "init.ls"}]
+        self.casts = [{"name": "Internal", "external": False,
+                       "members": self.members}]
+        self.movie = "movie.dir"
+        self.syntaxes = ["verbose"]
+
+    def build(self, source=None, approved=None, variant="d5-win-verbose",
+              input_name="movie.dir", cast="Internal", extra_sources=None):
+        """Writes case.json, source files and one approved dump."""
+        self.case.mkdir(parents=True, exist_ok=True)
+        (self.case / "case.json").write_text(json.dumps({
+            "description": "demo", "versions": {"min": "d4", "max": "d12"},
+            "syntaxes": self.syntaxes, "movie": self.movie, "casts": self.casts}))
+        syntax = variant.rsplit("-", 1)[1]
+        for cast_def in self.casts:
+            for syn in self.syntaxes:
+                d = self.case / "source" / syn / cast_def["name"]
+                d.mkdir(parents=True, exist_ok=True)
+                for m in cast_def["members"]:
+                    files = [m["source"]]
+                    c = m.get("canonical")
+                    if isinstance(c, str):
+                        files.append(c)
+                    elif isinstance(c, dict):
+                        files.extend(c.values())
+                    for f in files:
+                        text = (extra_sources or {}).get(f)
+                        if text is None:
+                            text = source if source is not None else "on x\nend\n"
+                        (d / f).write_bytes(text if isinstance(text, bytes)
+                                            else text.encode("utf-8"))
+        (self.case / "files" / variant).mkdir(parents=True, exist_ok=True)
+        (self.case / "files" / variant / input_name).write_bytes(b"")
+        if approved is not None:
+            d = self.case / "expected" / variant / input_name / "casts" / cast
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "MovieScript 1 - init.ls").write_bytes(
+                approved if isinstance(approved, bytes) else approved.encode())
+        return self.case
+
+    def statuses(self):
+        return [r.status for r in check_case(self.case)]
+
+    def test_match(self):
+        self.build(approved="on x\nend\n")
+        results = check_case(self.case)
+        self.assertEqual(results, [Result("demo", "d5-win-verbose", "movie.dir",
+                                          "Internal", 1, "match")])
+
+    def test_differs_has_diff(self):
+        self.build(approved="on y\nend\n")
+        (result,) = check_case(self.case)
+        self.assertEqual(result.status, "differs")
+        self.assertIn("-on x", result.diff)
+        self.assertIn("+on y", result.diff)
+
+    def test_canonical_used_per_version(self):
+        self.members[0]["canonical"] = {"d4": "a.ls", "d5": "b.ls"}
+        self.build(approved="B\n", variant="d5-win-verbose",
+                   extra_sources={"a.ls": "A\n", "b.ls": "B\n"})
+        self.assertEqual(self.statuses(), ["match"])
+        self.build(approved="A\n", variant="d4-win-verbose",
+                   extra_sources={"a.ls": "A\n", "b.ls": "B\n"})
+        got = {r.variant: r.status for r in check_case(self.case)}
+        self.assertEqual(got, {"d5-win-verbose": "match",
+                               "d4-win-verbose": "match"})
+
+    def test_crlf_and_trailing_space_ignored(self):
+        self.build(source="on x  \nend\n\n\n", approved="on x\r\nend \r\n")
+        self.assertEqual(self.statuses(), ["match"])
+
+    def test_leading_space_not_ignored(self):
+        self.build(source="on x\n  put 1\nend\n",
+                   approved="on x\n    put 1\nend\n")
+        self.assertEqual(self.statuses(), ["differs"])
+
+    def test_mac_roman_decoded(self):
+        self.build(source='"café"', approved=b'"caf\x8e"',
+                   variant="d5-mac-verbose")
+        self.assertEqual(self.statuses(), ["match"])
+
+    def test_cp1252_decoded(self):
+        self.build(source='"café"', approved=b'"caf\xe9"')
+        self.assertEqual(self.statuses(), ["match"])
+
+    def test_missing_dump(self):
+        self.build()
+        (self.case / "expected" / "d5-win-verbose" / "movie.dir").mkdir(parents=True)
+        (self.case / "expected" / "d5-win-verbose" / "movie.dir" / "casts"
+         / "Internal").mkdir(parents=True)
+        self.assertEqual(self.statuses(), ["missing"])
+
+    def test_find_dump_names(self):
+        d = Path(self._tmp.name) / "cast"
+        d.mkdir()
+        for name in ("MovieScript 3.ls", "ParentScript 3 - Foo.ls",
+                     "MovieScript 30.ls", "MovieScript 3.lasm"):
+            (d / name).write_text("")
+        self.assertIsNone(find_dump(d, 4))
+        self.assertIn(find_dump(d, 3).name,
+                      ("MovieScript 3.ls", "ParentScript 3 - Foo.ls"))
+        (d / "MovieScript 3.ls").unlink()
+        self.assertEqual(find_dump(d, 3).name, "ParentScript 3 - Foo.ls")
+        (d / "ParentScript 3 - Foo.ls").unlink()
+        self.assertIsNone(find_dump(d, 3))
+
+    def test_cast_dump_dir(self):
+        inp = Path(self._tmp.name) / "in"
+        (inp / "casts" / "Only").mkdir(parents=True)
+        self.assertEqual(cast_dump_dir(inp, "Other"), inp / "casts" / "Only")
+        (inp / "casts" / "Two").mkdir()
+        self.assertIsNone(cast_dump_dir(inp, "Other"))
+        self.assertEqual(cast_dump_dir(inp, "Two"), inp / "casts" / "Two")
+
+    def test_normalize(self):
+        self.assertEqual(normalize("a \r\nb\rc\n\n\n"), "a\nb\nc\n")
+
+    def test_external_cast_input(self):
+        self.casts.append({"name": "lib", "external": True, "members": [
+            {"number": 1, "name": "init", "type": "movie", "source": "init.ls"}]})
+        self.build(approved="on x\nend\n", input_name="lib.cct", cast="lib")
+        (result,) = check_case(self.case)
+        self.assertEqual((result.cast, result.input, result.status),
+                         ("lib", "lib.cct", "match"))
+
+    def test_unrelated_input_skipped(self):
+        self.build(approved="on x\nend\n", input_name="other.dxr")
+        self.assertEqual(check_case(self.case), [])
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(self.REPORT), "--root",
+                               str(self.root)] + list(args),
+                              capture_output=True, text=True)
+
+    def test_cli_summary_and_exit_code(self):
+        self.build(approved="on y\nend\n")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0], "differs demo/d5-win-verbose/movie.dir Internal #1")
+        self.assertEqual(lines[-1], "0 match, 1 differ, 0 missing")
+        self.assertNotIn("+on y", result.stdout)
+        self.assertIn("+on y", self.run_cli("--diff").stdout)
+        self.assertEqual(self.run_cli("--filter", "nomatch").stdout.splitlines()[-1],
+                         "0 match, 0 differ, 0 missing")
+
+    def test_cli_invalid_case_exits_2(self):
+        self.build(approved="on x\nend\n")
+        (self.case / "case.json").write_text("{bad")
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("case.json", result.stdout + result.stderr)

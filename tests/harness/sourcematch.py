@@ -1,0 +1,121 @@
+"""Compare approved decompiler output with the authored source text."""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional
+
+from .casefmt import canonical_file
+from .variants import parse_variant
+
+
+@dataclass
+class Result:
+    case: str
+    variant: str
+    input: str
+    cast: str
+    number: int
+    status: str  # "match", "differs" or "missing"
+    diff: str = ""
+
+
+def normalize(text: str) -> str:
+    """LF line ends, no trailing whitespace, exactly one final newline."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.rstrip() for line in text.split("\n")]
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def find_dump(cast_dir: Path, number: int) -> Optional[Path]:
+    """The dumped script file for a member number, e.g. MovieScript 3 - x.ls."""
+    pattern = re.compile(r"^[A-Za-z]+Script %d( - .*)?\.ls$" % number)
+    for path in sorted(Path(cast_dir).glob("*.ls")):
+        if pattern.match(path.name):
+            return path
+    return None
+
+
+def cast_dump_dir(input_dir: Path, cast_name: str) -> Optional[Path]:
+    casts = Path(input_dir) / "casts"
+    named = casts / cast_name
+    if named.is_dir():
+        return named
+    if casts.is_dir():
+        folders = [p for p in casts.iterdir() if p.is_dir()]
+        if len(folders) == 1:
+            return folders[0]
+    return None
+
+
+def _stem(name: str) -> str:
+    return Path(name).stem.lower()
+
+
+def _cast_for_input(data: dict, input_name: str) -> Optional[dict]:
+    stem = _stem(input_name)
+    movie = data.get("movie")
+    casts = data.get("casts") or []
+    if movie is not None and stem == _stem(movie):
+        for cast in casts:
+            if not cast.get("external"):
+                return cast
+    for cast in casts:
+        if cast.get("external") and stem == cast["name"].lower():
+            return cast
+    return None
+
+
+def _decode(raw: bytes, platform: str) -> str:
+    return raw.decode("mac_roman" if platform == "mac" else "cp1252",
+                      errors="replace")
+
+
+def check_case(case_dir: Path) -> List[Result]:
+    case_dir = Path(case_dir)
+    with open(case_dir / "case.json", encoding="utf-8") as f:
+        data = json.load(f)
+    results: List[Result] = []
+    expected = case_dir / "expected"
+    if not expected.is_dir():
+        return results
+    for vdir in sorted(expected.iterdir()):
+        if not vdir.is_dir():
+            continue
+        try:
+            variant = parse_variant(vdir.name)
+        except ValueError:
+            continue
+        for idir in sorted(vdir.iterdir()):
+            if not idir.is_dir():
+                continue
+            cast = _cast_for_input(data, idir.name)
+            if cast is None:
+                continue
+            dumps = cast_dump_dir(idir, cast["name"])
+            for member in sorted(cast["members"], key=lambda m: m["number"]):
+                src = (case_dir / "source" / variant.syntax / cast["name"]
+                       / canonical_file(member, variant.version))
+                make = lambda status, diff="": Result(  # noqa: E731
+                    case_dir.name, vdir.name, idir.name, cast["name"],
+                    member["number"], status, diff)
+                dump = find_dump(dumps, member["number"]) if dumps else None
+                if dump is None:
+                    results.append(make("missing"))
+                    continue
+                want = normalize(src.read_bytes().decode("utf-8"))
+                got = normalize(_decode(dump.read_bytes(), variant.platform))
+                if want == got:
+                    results.append(make("match"))
+                else:
+                    diff = "".join(difflib.unified_diff(
+                        want.splitlines(True), got.splitlines(True),
+                        "source/%s" % src.name, "approved/%s" % dump.name))
+                    results.append(make("differs", diff))
+    return results
