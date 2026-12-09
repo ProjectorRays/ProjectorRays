@@ -8,6 +8,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from harness.sourcematch import (
+    Result, cast_dump_dir, check_case, find_dump, normalize)
 from harness.snapshot import (
     DecompileError,
     NoApprovedOutput,
@@ -564,12 +566,6 @@ class CliTests(unittest.TestCase):
         self.assertIn("demo:", result.stdout)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-from harness.sourcematch import (  # noqa: E402
-    Result, cast_dump_dir, check_case, find_dump, normalize)
 
 
 class SourceMatchTests(unittest.TestCase):
@@ -706,9 +702,22 @@ class SourceMatchTests(unittest.TestCase):
         self.assertEqual((result.cast, result.input, result.status),
                          ("lib", "lib.cct", "match"))
 
-    def test_unrelated_input_skipped(self):
+    def test_unrelated_input_unmatched(self):
         self.build(approved="on x\nend\n", input_name="other.dxr")
-        self.assertEqual(check_case(self.case), [])
+        self.assertEqual(check_case(self.case), [Result(
+            "demo", "d5-win-verbose", "other.dxr", "", 0, "unmatched")])
+        out = self.run_cli().stdout.splitlines()
+        self.assertEqual(out[0], "unmatched demo/d5-win-verbose/other.dxr")
+        self.assertEqual(out[-1], "0 match, 0 differ, 0 missing, 1 unmatched, 0 no-source")
+
+    def test_missing_source_is_no_source(self):
+        self.build(approved="on x\nend\n")
+        (self.case / "source" / "verbose" / "Internal" / "init.ls").unlink()
+        self.assertEqual(self.statuses(), ["no-source"])
+
+    def test_undeclared_syntax_is_no_source(self):
+        self.build(approved="on x\nend\n", variant="d8-win-dot")
+        self.assertEqual(self.statuses(), ["no-source"])
 
     def run_cli(self, *args):
         return subprocess.run([sys.executable, str(self.REPORT), "--root",
@@ -721,11 +730,11 @@ class SourceMatchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         lines = result.stdout.splitlines()
         self.assertEqual(lines[0], "differs demo/d5-win-verbose/movie.dir Internal #1")
-        self.assertEqual(lines[-1], "0 match, 1 differ, 0 missing")
+        self.assertEqual(lines[-1], "0 match, 1 differ, 0 missing, 0 unmatched, 0 no-source")
         self.assertNotIn("+on y", result.stdout)
         self.assertIn("+on y", self.run_cli("--diff").stdout)
         self.assertEqual(self.run_cli("--filter", "nomatch").stdout.splitlines()[-1],
-                         "0 match, 0 differ, 0 missing")
+                         "0 match, 0 differ, 0 missing, 0 unmatched, 0 no-source")
 
     def test_cli_invalid_case_exits_2(self):
         self.build(approved="on x\nend\n")
@@ -733,3 +742,7 @@ class SourceMatchTests(unittest.TestCase):
         result = self.run_cli()
         self.assertEqual(result.returncode, 2)
         self.assertIn("case.json", result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

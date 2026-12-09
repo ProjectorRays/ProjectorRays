@@ -33,7 +33,8 @@ def main(argv=None) -> int:
             print(error)
         return 2
 
-    counts = {"match": 0, "differs": 0, "missing": 0}
+    counts = {"match": 0, "differs": 0, "missing": 0, "unmatched": 0,
+              "no-source": 0}
     for case_dir in case_dirs:
         for r in check_case(case_dir):
             name = "%s/%s/%s" % (r.case, r.variant, r.input)
@@ -41,11 +42,15 @@ def main(argv=None) -> int:
                 continue
             counts[r.status] += 1
             if r.status != "match":
-                print("%s %s %s #%d" % (r.status, name, r.cast, r.number))
+                if r.status == "unmatched":
+                    print("%s %s" % (r.status, name))
+                else:
+                    print("%s %s %s #%d" % (r.status, name, r.cast, r.number))
                 if args.diff and r.diff:
                     print(r.diff, end="" if r.diff.endswith("\n") else "\n")
-    print("%d match, %d differ, %d missing"
-          % (counts["match"], counts["differs"], counts["missing"]))
+    print("%d match, %d differ, %d missing, %d unmatched, %d no-source"
+          % (counts["match"], counts["differs"], counts["missing"],
+             counts["unmatched"], counts["no-source"]))
     return 0
 
 

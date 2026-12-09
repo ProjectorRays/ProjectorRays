@@ -20,7 +20,8 @@ class Result:
     input: str
     cast: str
     number: int
-    status: str  # "match", "differs" or "missing"
+    status: str  # "match", "differs", "missing", "unmatched" (input fits no cast) or
+    # "no-source" (source/canonical file absent)
     diff: str = ""
 
 
@@ -97,6 +98,8 @@ def check_case(case_dir: Path) -> List[Result]:
                 continue
             cast = _cast_for_input(data, idir.name)
             if cast is None:
+                results.append(Result(case_dir.name, vdir.name, idir.name,
+                                      "", 0, "unmatched"))
                 continue
             dumps = cast_dump_dir(idir, cast["name"])
             for member in sorted(cast["members"], key=lambda m: m["number"]):
@@ -109,7 +112,11 @@ def check_case(case_dir: Path) -> List[Result]:
                 if dump is None:
                     results.append(make("missing"))
                     continue
-                want = normalize(src.read_bytes().decode("utf-8"))
+                try:
+                    want = normalize(src.read_bytes().decode("utf-8"))
+                except OSError:
+                    results.append(make("no-source"))
+                    continue
                 got = normalize(_decode(dump.read_bytes(), variant.platform))
                 if want == got:
                     results.append(make("match"))

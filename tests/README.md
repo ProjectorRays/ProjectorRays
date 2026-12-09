@@ -81,4 +81,4 @@ The authored source is the truth; approved output is only a snapshot. `source_re
 tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
 ```
 
-`--root` defaults to `tests/data`. Lines starting with `differs` or `missing` name `<case>/<variant>/<input> <cast> #<member>`; `--diff` adds the unified diff. Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing`. The exit code is 0 even when scripts differ, and 2 when a case is invalid.
+`--root` defaults to `tests/data`. Lines starting with `differs` or `missing` name `<case>/<variant>/<input> <cast> #<member>`; `--diff` adds the unified diff. Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source`. The exit code is 0 even when scripts differ, and 2 when a case is invalid.
