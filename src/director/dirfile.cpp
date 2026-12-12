@@ -5,6 +5,7 @@
  */
 
 #include <filesystem>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -315,14 +316,25 @@ bool DirectorFile::readCasts() {
 		auto info = getFirstChunkInfo(FOURCC('M', 'C', 's', 'L'));
 		if (info) {
 			CastListChunk *castList = static_cast<CastListChunk *>(getChunk(info->fourCC, info->id));
+			std::set<int32_t> claimedSections;
 			for (const auto &castEntry : castList->entries) {
 				Common::debug("Cast: " + castEntry.name);
+				// An external cast's members are in its own file, never in the
+				// movie. Director 7 and later can give its entry the same ID as
+				// an internal cast, so only internal casts are matched by ID.
+				if (!castEntry.filePath.empty())
+					continue;
+
 				int32_t sectionID = -1;
 				for (const auto &keyEntry : keyTable->entries) {
 					if (keyEntry.castID == castEntry.id && keyEntry.fourCC == FOURCC('C', 'A', 'S', '*')) {
 						sectionID = keyEntry.sectionID;
 						break;
 					}
+				}
+				if (sectionID > 0 && !claimedSections.insert(sectionID).second) {
+					Common::warning("Cast " + castEntry.name + " has the same ID as an earlier internal cast; skipping it");
+					continue;
 				}
 				if (sectionID > 0) {
 					CastChunk *cast = static_cast<CastChunk *>(getChunk(FOURCC('C', 'A', 'S', '*'), sectionID));
