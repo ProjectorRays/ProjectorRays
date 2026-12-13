@@ -8,6 +8,7 @@
 
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 
 #include "common/util.h"
@@ -24,9 +25,22 @@ std::string fourCCToString(uint32_t fourcc) {
 }
 
 std::string floatToString(double f) {
-	std::stringstream ss;
-	ss << std::fixed << std::setprecision(std::numeric_limits<double>::max_digits10) << f;
-	std::string res = ss.str();
+	// Write the fewest decimals that read back as the same value, so 0.1 stays 0.1.
+	std::string res;
+	for (int precision = 1; precision <= std::numeric_limits<double>::max_digits10; precision++) {
+		std::ostringstream ss;
+		ss.imbue(std::locale::classic());
+		ss << std::fixed << std::setprecision(precision) << f;
+		res = ss.str();
+		std::istringstream back(res);
+		back.imbue(std::locale::classic());
+		double value;
+		if ((back >> value) && value == f) {
+			return res;
+		}
+	}
+
+	// Nothing reads back the same for NaN, infinity or a value too small for fixed notation, so trim the zeros of the last try.
 	while (res[res.size() - 1] == '0' && res[res.size() - 2] != '.') {
 		res.pop_back();
 	}
