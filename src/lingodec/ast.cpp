@@ -1159,10 +1159,20 @@ void PutStmtNode::writeScriptText(Common::CodeWriter &code, bool dot, bool sum) 
 
 /* WhenStmtNode */
 
-void WhenStmtNode::writeScriptText(Common::CodeWriter &code, bool, bool) const {
+void WhenStmtNode::writeScriptText(Common::CodeWriter &code, bool, bool sum) const {
 	code.write("when ");
 	code.write(StandardNames::getName(StandardNames::whenEventNames, event));
 	code.write(" then");
+
+	if (sum) {
+		// Keep a summary on one line, escaped like other strings in it.
+		std::string text = script;
+		if (!text.empty() && text.back() == '\r') {
+			text.pop_back();
+		}
+		code.write(Common::escapeString(text));
+		return;
+	}
 
 	code.doIndentation = false;
 	for (size_t i = 0; i < script.size(); i++) {
