@@ -93,6 +93,8 @@ tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
 - `unmatched <case>/<variant>/<input>`: the input is neither the movie nor an external cast.
 - `unbuilt <case>/<variant>`: a declared variant has no `files/` or `expected/` folder; `unbuilt <case>/<variant>/<cast>`: the variant has no approved input for the cast (the movie for an internal cast).
 
+Sources are UTF-8. Dumps are decoded in the character set their Director version stores script text in: MacRoman before D11, on Windows too, and UTF-8 from D11. This was measured with `put "é"` for D5–D10 on Windows and D5 on Mac (MacRoman, 0x8E), and for D11–D12 on Windows (UTF-8). The literals case confirms the two corners left: D4.0.4 on Windows stores MacRoman, and D11–D12 on Mac store UTF-8.
+
 Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source, <n> misplaced, <n> wrong-type, <n> unbuilt`. The exit code is 0 even when scripts differ, and 2 when a case is invalid or there are no cases (for example when the submodule is not checked out).
 
 ## Feature inventory and coverage

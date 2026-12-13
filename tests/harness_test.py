@@ -725,9 +725,21 @@ class SourceMatchTests(unittest.TestCase):
                    variant="d5-mac-verbose")
         self.assertEqual(self.statuses(), ["match"])
 
-    def test_cp1252_decoded(self):
-        self.build(source='"café"', approved=b'"caf\xe9"')
+    def test_windows_before_d11_is_mac_roman(self):
+        self.build(source='"café"', approved=b'"caf\x8e"',
+                   variant="d5-win-verbose")
         self.assertEqual(self.statuses(), ["match"])
+
+    def test_d11_is_utf8(self):
+        for variant in ("d11-win-verbose", "d11-mac-verbose"):
+            self.build(source='"café"', approved='"café"'.encode(),
+                       variant=variant)
+        self.assertEqual(self.statuses(), ["match", "match"])
+
+    def test_cp1252_byte_not_assumed(self):
+        self.build(source='"café"', approved=b'"caf\xe9"',
+                   variant="d5-win-verbose")
+        self.assertEqual(self.statuses(), ["differs"])
 
     def test_missing_dump(self):
         self.build()

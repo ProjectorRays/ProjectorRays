@@ -116,9 +116,14 @@ def _casts_for_input(data: dict, input_name: str) -> List[dict]:
             if c.get("external") and stem == c["name"].lower()][:1]
 
 
-def _decode(raw: bytes, platform: str) -> str:
-    return raw.decode("mac_roman" if platform == "mac" else "cp1252",
-                      errors="replace")
+def _decode(raw: bytes, version: str) -> str:
+    """Decodes a dump in the character set its Director version wrote.
+
+    Director stores script text as MacRoman before D11, on Windows too,
+    and as UTF-8 from D11.
+    """
+    utf8 = version_index(version) >= version_index("d11")
+    return raw.decode("utf-8" if utf8 else "mac_roman", errors="replace")
 
 
 def _load(case_dir: Path) -> dict:
@@ -219,7 +224,7 @@ def _check_cast(case_dir: Path, vname: str, variant, idir: Path, cast: dict,
         except OSError:
             results.append(make("no-source"))
             continue
-        got = normalize(_decode(dump.read_bytes(), variant.platform))
+        got = normalize(_decode(dump.read_bytes(), variant.version))
         if want == got:
             results.append(make("match"))
         else:
