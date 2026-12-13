@@ -6,6 +6,7 @@ project(ProjectorRays VERSION 0.2.1 LANGUAGES CXX)
 
 option(PROJECTORRAYS_RELEASE "Build an official release (version string without -pre-<sha>)" OFF)
 option(PROJECTORRAYS_ASAN "Build with AddressSanitizer" OFF)
+option(PROJECTORRAYS_COVERAGE "Build with gcov instrumentation (GCC only)" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 	set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "Build type" FORCE)
@@ -80,6 +81,15 @@ if(PROJECTORRAYS_ASAN)
 	endif()
 	target_compile_options(projectorrays_options INTERFACE -fsanitize=address -fno-omit-frame-pointer)
 	target_link_options(projectorrays_options INTERFACE -fsanitize=address)
+endif()
+
+# Line coverage for scripts/line-coverage.sh, which reports it with gcovr.
+if(PROJECTORRAYS_COVERAGE)
+	if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR MINGW)
+		message(FATAL_ERROR "Line coverage needs GCC on Linux")
+	endif()
+	target_compile_options(projectorrays_options INTERFACE --coverage)
+	target_link_options(projectorrays_options INTERFACE --coverage)
 endif()
 
 # Font maps, embedded as byte arrays (replaces xxd)

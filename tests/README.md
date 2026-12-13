@@ -117,6 +117,15 @@ tests/opcode_coverage.py [--root DIR] [--names FILE]
 
 `--root` defaults to `tests/data` and `--names` to `src/lingodec/names.cpp`. It prints `unseen <name>` for each opcode no dump uses, `unknown <name> in <file>` for each instruction name that isn't a known opcode (the decompiler prints `unk<hex>` for those), then `<n> opcodes, <n> seen`. It exits 0 when every opcode is seen and none is unknown, 1 otherwise, and 2 when there are no `.lasm` files or the names can't be read. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one.
 
+## Line coverage
+
+`scripts/line-coverage.sh` shows which lines of `src/lingodec` the test suite runs. It configures `build-coverage` (Debug, `-DPROJECTORRAYS_COVERAGE=ON`), builds it, clears old counters, runs ctest, and has [gcovr](https://gcovr.com) print a table of each file's covered lines with the missing ranges, and a summary of lines, functions and branches. It also writes an HTML report with annotated source to `build-coverage/coverage/index.html`. It needs GCC on Linux and gcovr (Arch: `pacman -S gcovr`). It is a report, not a test, and it stops if a test fails. For another folder, run gcovr on the same build with another filter:
+
+```
+scripts/line-coverage.sh
+gcovr --root . --filter 'src/director/' build-coverage
+```
+
 ## Generated cases
 
 `generate_cases.py` writes a case for each group of inventory forms that no hand-written case covers, as the coverage check counts it:
