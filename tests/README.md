@@ -94,3 +94,15 @@ tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
 - `unbuilt <case>/<variant>`: a declared variant has no `files/` or `expected/` folder; `unbuilt <case>/<variant>/<cast>`: the variant has no approved input for the cast (the movie for an internal cast).
 
 Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source, <n> misplaced, <n> wrong-type, <n> unbuilt`. The exit code is 0 even when scripts differ, and 2 when a case is invalid or there are no cases (for example when the submodule is not checked out).
+
+## Feature inventory and coverage
+
+`inventory/<area>.json` in the corpus lists the Lingo features to cover: `{"area": "<area>", "entries": [...]}`. An entry has `name`, `kind` (`construct keyword command function property event constant operator`), `versions` (`min`, `max`), optional `note`, and a non-empty list of `forms`. A form has `id` (unique in its entry, without `/`), `verbose`, `dot` (required when the form's range reaches d7, absent otherwise; repeat the text if identical), optional `canonical_verbose` / `canonical_dot` (a string, or an object keyed by first version), optional `versions` (within the entry's range) and `script_type` (`movie behavior parent member`, default `movie`).
+
+A case member links itself to forms with `"covers": ["<area>/<entry name>/<form id>", ...]`. A form is covered when a member of the form's `script_type` covers it, and that case's `versions` include the form's range and its `syntaxes` include `verbose`, and `dot` if the range reaches d7.
+
+```
+tests/coverage.py [--root DIR] [--check-format]
+```
+
+`--root` defaults to `tests/data`. It prints the source report's `unbuilt` lines (and the errors of any invalid case), one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered, <n> unbuilt`, and exits 1 on any error, gap or unbuilt variant. It exits 2 when there is no `inventory/` folder, no inventory file, or no form in them. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).

@@ -22,6 +22,7 @@ from harness.snapshot import (
     write_snapshot,
 )
 from harness.casefmt import canonical_file, check_cases, validate_case
+from harness.inventory import Form, check_inventory, coverage, load_inventory
 from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
@@ -947,6 +948,230 @@ class SourceMatchTests(unittest.TestCase):
         result = self.run_cli()
         self.assertEqual(result.returncode, 2)
         self.assertIn("case.json", result.stdout + result.stderr)
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.form = {"id": "basic", "verbose": "set x to 1", "dot": "x = 1"}
+        self.entry = {"name": "assignment", "kind": "construct",
+                      "versions": {"min": "d4", "max": "d12"},
+                      "forms": [self.form]}
+        self.write()
+
+    def write(self):
+        write_json(self.root / "inventory" / "constructs.json",
+                   {"area": "constructs", "entries": [self.entry]})
+
+    def errors(self):
+        self.write()
+        return check_inventory(self.root)
+
+    def test_valid_inventory(self):
+        self.assertEqual(self.errors(), [])
+        forms = load_inventory(self.root)
+        self.assertEqual(len(forms), 1)
+        self.assertEqual(forms[0].key, "constructs/assignment/basic")
+        self.assertEqual((forms[0].min, forms[0].max), (0, version_index("d12")))
+        self.assertEqual(forms[0].script_type, "movie")
+
+    def test_dot_required_from_d7(self):
+        del self.form["dot"]
+        self.assertTrue(any("dot" in e for e in self.errors()))
+
+    def test_dot_forbidden_before_d7(self):
+        self.entry["versions"]["max"] = "d6.5"
+        self.assertTrue(any("dot" in e for e in self.errors()))
+        del self.form["dot"]
+        self.assertEqual(self.errors(), [])
+
+    def test_form_range_outside_entry(self):
+        self.entry["versions"] = {"min": "d5", "max": "d12"}
+        self.form["versions"] = {"min": "d4", "max": "d12"}
+        self.assertTrue(any("outside" in e for e in self.errors()))
+
+    def test_duplicate_form_id(self):
+        self.entry["forms"].append(dict(self.form))
+        self.assertTrue(any("duplicate" in e for e in self.errors()))
+
+    def test_sources_not_allowed(self):
+        # Citations stay out of the public corpus.
+        self.entry["sources"] = ["a dictionary, p. 1"]
+        self.assertTrue(any("sources" in e for e in self.errors()))
+
+    def test_unknown_kind(self):
+        self.entry["kind"] = "gadget"
+        self.assertTrue(any("kind" in e for e in self.errors()))
+
+    def test_unknown_field(self):
+        self.form["extra"] = 1
+        self.assertTrue(any("extra" in e for e in self.errors()))
+
+    def test_area_must_match_file_name(self):
+        write_json(self.root / "inventory" / "constructs.json",
+                   {"area": "commands", "entries": [self.entry]})
+        errors = check_inventory(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not match the file name", errors[0])
+
+    def test_canonical_dot_needs_dot(self):
+        self.entry["versions"]["max"] = "d6.5"
+        del self.form["dot"]
+        self.form["canonical_dot"] = "x = 1"
+        self.assertTrue(any("canonical_dot needs dot" in e for e in self.errors()))
+
+    def test_form_id_without_slash(self):
+        self.form["id"] = "a/b"
+        errors = self.errors()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("/", errors[0])
+        self.assertEqual(load_inventory(self.root), [])
+
+    def test_missing_inventory_folder(self):
+        shutil.rmtree(self.root / "inventory")
+        errors = check_inventory(self.root)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("inventory", errors[0])
+
+    def test_canonical_by_version_in_inventory(self):
+        self.form["canonical_verbose"] = {"d4": "set x to 1", "d7": "set x to 2"}
+        self.form["canonical_dot"] = "x = 1"
+        self.assertEqual(self.errors(), [])
+        self.form["canonical_verbose"] = {"d3": "a"}
+        self.assertTrue(any("canonical_verbose" in e for e in self.errors()))
+        self.form["canonical_verbose"] = {"d4": ""}
+        self.assertTrue(any("canonical_verbose" in e for e in self.errors()))
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write_json(self.root / "inventory" / "constructs.json", {
+            "area": "constructs",
+            "entries": [{"name": "assignment", "kind": "construct",
+                         "versions": {"min": "d5", "max": "d12"}, 
+                         "forms": [{"id": "basic", "verbose": "set x to 1",
+                                    "dot": "x = 1"}]}]})
+        self.key = "constructs/assignment/basic"
+
+    def case(self, covers, vmin="d4", vmax="d12", syntaxes=("verbose", "dot"),
+             member_type="movie"):
+        write_json(self.root / "cases" / "c1" / "case.json", {
+            "description": "d", "versions": {"min": vmin, "max": vmax},
+            "syntaxes": list(syntaxes), "movie": "m.dir",
+            "casts": [{"name": "Internal", "external": False, "members": [
+                {"number": 1, "name": "m", "type": member_type, "source": "m.ls",
+                 "covers": covers}]}]})
+
+    def build_all(self, vmin="d4", vmax="d12", syntaxes=("verbose", "dot")):
+        """Gives c1 sources, and files/ and expected/ for every variant."""
+        for syntax in syntaxes:
+            path = self.root / "cases" / "c1" / "source" / syntax / "Internal" / "m.ls"
+            path.parent.mkdir(parents=True)
+            path.write_text("on m\nend\n")
+        for variant in case_variants(vmin, vmax, syntaxes):
+            files = self.root / "cases" / "c1" / "files" / variant
+            files.mkdir(parents=True)
+            (files / "m.dir").write_bytes(b"")
+            (self.root / "cases" / "c1" / "expected" / variant / "m.dir").mkdir(parents=True)
+
+    def run_cli(self, *args):
+        cli = str(Path(__file__).resolve().parent / "coverage.py")
+        return subprocess.run([sys.executable, cli, "--root", str(self.root)]
+                              + list(args), capture_output=True, text=True)
+
+    def test_coverage_gap_reported(self):
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertIn(self.key, lines[0])
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_covered_by_wider_case(self):
+        self.case([self.key])
+        self.assertEqual(coverage(self.root), [])
+
+    def test_not_covered_by_narrower_case(self):
+        self.case([self.key], vmin="d6")
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_not_covered_without_dot_syntax(self):
+        self.case([self.key], syntaxes=("verbose",))
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_not_covered_without_verbose_syntax(self):
+        self.case([self.key], syntaxes=("dot",))
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_not_covered_by_other_script_type(self):
+        self.case([self.key], member_type="parent")
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("uncovered"))
+
+    def test_unknown_covers_key(self):
+        self.case([self.key, "constructs/assignment/nope"])
+        lines = coverage(self.root)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("constructs/assignment/nope", lines[0])
+        self.assertFalse(lines[0].startswith("uncovered"))
+
+    def test_cli(self):
+        self.case([self.key])
+        self.build_all()
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stdout.splitlines(), ["1 forms, 1 covered, 0 unbuilt"])
+        self.case([])  # invalid: covers must not be empty
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("c1: casts[0].members[0]: covers must be", r.stdout)
+        self.case(["constructs/assignment/other"])
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("uncovered " + self.key, r.stdout)
+        r = self.run_cli("--check-format")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_cli_unbuilt_fails(self):
+        self.case([self.key])
+        self.build_all()
+        shutil.rmtree(self.root / "cases" / "c1" / "expected" / "d8-mac-dot")
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout.splitlines(), [
+            "unbuilt c1/d8-mac-dot", "1 forms, 1 covered, 1 unbuilt"])
+
+    def test_cli_nothing_to_check_exits_2(self):
+        shutil.rmtree(self.root / "inventory")
+        for args in ((), ("--check-format",)):
+            r = self.run_cli(*args)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("no inventory", r.stdout)
+        (self.root / "inventory").mkdir()
+        for args in ((), ("--check-format",)):
+            r = self.run_cli(*args)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("no inventory", r.stdout)
+        write_json(self.root / "inventory" / "constructs.json",
+                   {"area": "constructs", "entries": []})
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("no forms", r.stdout)
 
 
 if __name__ == "__main__":
