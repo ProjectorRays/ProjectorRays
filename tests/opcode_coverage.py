@@ -33,8 +33,12 @@ def main(argv=None) -> int:
         return 2
     found = scan_lasm(args.root)
     if not found:
-        print("no .lasm files in %s: is the test-corpus submodule checked out?"
-              % (args.root / "cases"))
+        cases = args.root / "cases"
+        if any(cases.glob("*/expected/**/*.lasm")):
+            print("no instructions in the .lasm files in %s" % cases)
+        else:
+            print("no .lasm files in %s: is the test-corpus submodule checked out?"
+                  % cases)
         return 2
 
     known = set(names)

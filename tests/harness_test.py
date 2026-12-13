@@ -1641,6 +1641,13 @@ class OpcodeTests(unittest.TestCase):
     def test_cli_no_lasm(self):
         result = self.run_cli(["ret"])
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no .lasm files", result.stdout)
+
+    def test_cli_lasm_without_instructions(self):
+        self.lasm("m.lasm", b"on x\nend\n")
+        result = self.run_cli(["ret"])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no instructions", result.stdout)
 
 
 if __name__ == "__main__":
