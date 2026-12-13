@@ -41,13 +41,29 @@ Folders under `files/` and `expected/` are named `d<version>-<platform>-<syntax>
 
 ## Running the tests
 
-Run the script:
+With CMake (tests are on by default for native builds, and need Python 3):
+
+```
+cmake -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
+```
+
+Movies added since the last configure are picked up when CMake re-runs, so run `cmake --build build` before `ctest`.
+
+Each input file is its own test, named `<case>/<variant>/<file>`. `harness-self-test` runs the harness's own unit tests and `case-format` checks every `case.json` and folder layout.
+
+Or run the script directly:
 
 ```
 tests/run_tests.py --projectorrays build/projectorrays
 tests/run_tests.py --projectorrays build/projectorrays --filter repeat
 tests/run_tests.py --projectorrays build/projectorrays --input tests/data/cases/<case>/files/<variant>/<file>
 ```
+
+Cross builds don't add tests by default. Use `-DPROJECTORRAYS_TESTS=ON` to add them; tests that run the executable then use `CMAKE_CROSSCOMPILING_EMULATOR`, if set.
+
+The movie tests and `case-format` run on the corpus folder given with `-DPROJECTORRAYS_TEST_CORPUS=<folder>`; without one, only `harness-self-test` runs.
 
 ## Regenerating approved output
 

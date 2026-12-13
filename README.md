@@ -57,6 +57,8 @@ cmake --build build-debug
 
 AddressSanitizer isn't available with MinGW, so leave out `-DPROJECTORRAYS_ASAN=ON` on Windows.
 
+To run the tests, build, then run `ctest --test-dir build --output-on-failure --no-tests=error`. Tests need Python 3.
+
 ### Cross-compiling for Windows
 
 You can build the Windows executable on Linux with mingw-w64. Install the `x86_64-w64-mingw32` GCC toolchain, CMake, Ninja, make, and the Boost headers, then build the Windows versions of zlib and mpg123 (installed to `~/.local/x86_64-w64-mingw32` by default):

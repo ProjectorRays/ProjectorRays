@@ -157,3 +157,23 @@ if(MINGW)
 	# Ship a single self-contained .exe.
 	target_link_options(projectorrays PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
+
+# Tests
+
+if(CMAKE_CROSSCOMPILING)
+	set(PROJECTORRAYS_TESTS_DEFAULT OFF)
+else()
+	set(PROJECTORRAYS_TESTS_DEFAULT ON)
+endif()
+option(PROJECTORRAYS_TESTS "Add the test suite (needs Python 3)" ${PROJECTORRAYS_TESTS_DEFAULT})
+set(PROJECTORRAYS_TEST_CORPUS "" CACHE PATH "Extra folder of test cases (same layout as tests/), not part of the repository")
+
+if(PROJECTORRAYS_TESTS)
+	find_package(Python3 3.8 COMPONENTS Interpreter)
+	if(Python3_Interpreter_FOUND)
+		enable_testing()
+		add_subdirectory(tests)
+	else()
+		message(WARNING "Python 3 not found; tests are disabled.")
+	endif()
+endif()
