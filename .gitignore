@@ -1,9 +1,11 @@
 .DS_STORE
 .vscode
 
-*.bin
-*.json
-*.lasm
-*.ls
+/*.bin
+/*.json
+/*.lasm
+/*.ls
+
+__pycache__/
 
 /build*/
