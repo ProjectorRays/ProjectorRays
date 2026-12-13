@@ -385,7 +385,9 @@ void ChunkExprNode::writeScriptText(Common::CodeWriter &code, bool dot, bool sum
 	}
 	code.write(" of ");
 	bool stringIsBiggerChunk = string->type == kChunkExprNode && static_cast<ChunkExprNode *>(string.get())->type > this->type;
-	bool parenString = !stringIsBiggerChunk && string->hasSpaces(dot);
+	// A member such as field "f" reads as a whole after "of", as in word 1 of field "f".
+	bool stringIsMember = string->type == kMemberExprNode;
+	bool parenString = !stringIsBiggerChunk && !stringIsMember && string->hasSpaces(dot);
 	if (parenString) {
 		code.write("(");
 	}
