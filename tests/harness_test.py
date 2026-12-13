@@ -23,6 +23,9 @@ from harness.snapshot import (
 )
 from harness.casefmt import canonical_file, check_cases, validate_case
 from harness.inventory import Form, check_inventory, coverage, load_inventory
+from harness.generate import (
+    existing_members, hand_written_covers, is_generated, plan_cases,
+    render_script, write_cases)
 from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
@@ -1172,6 +1175,386 @@ class CoverageTests(unittest.TestCase):
         r = self.run_cli()
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertIn("no forms", r.stdout)
+
+
+def gen_form(entry, fid="basic", area="constants", vmin="d4", vmax="d12",
+             verbose=None, dot=None, kind="constant", script_type="movie",
+             canonical_verbose=None, canonical_dot=None):
+    verbose = verbose or "put %s into x" % entry
+    if dot is None and version_index(vmax) >= version_index("d7"):
+        dot = verbose
+    return Form(area, entry, fid, kind, version_index(vmin), version_index(vmax),
+                verbose, dot, canonical_verbose, canonical_dot, script_type)
+
+
+class GenerateTests(unittest.TestCase):
+    CLI = Path(__file__).resolve().parent / "generate_cases.py"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.cases = self.root / "cases"
+        self.entries = [
+            {"name": "EMPTY", "kind": "constant",
+             "versions": {"min": "d4", "max": "d12"}, 
+             "forms": [{"id": "put", "verbose": "put EMPTY into x",
+                        "dot": "put EMPTY into x",
+                        "canonical_verbose": "set x to EMPTY",
+                        "canonical_dot": "x = EMPTY"}]},
+            {"name": "PI", "kind": "constant",
+             "versions": {"min": "d5", "max": "d6.5"}, 
+             "forms": [{"id": "put", "verbose": "put PI into x"}]},
+        ]
+        self.write_inventory()
+
+    def write_inventory(self):
+        write_json(self.root / "inventory" / "constants.json",
+                   {"area": "constants", "entries": self.entries})
+        self.assertEqual(check_inventory(self.root), [])
+
+    def generate(self, max_members=40):
+        forms = load_inventory(self.root)
+        specs = plan_cases(forms, max_members, hand_written_covers(self.root, forms),
+                           existing_members(self.cases))
+        return write_cases(specs, self.cases)
+
+    def members(self, name):
+        return [(m["number"], m["name"])
+                for m in self.case_json(name)["casts"][0]["members"]]
+
+    def add_entry(self, name, vmin="d4", vmax="d12"):
+        form = {"id": "put", "verbose": "put %s into x" % name}
+        if version_index(vmax) >= version_index("d7"):
+            form["dot"] = form["verbose"]
+        self.entries.append({"name": name, "kind": "constant",
+                             "versions": {"min": vmin, "max": vmax},
+                             "forms": [form]})
+        self.write_inventory()
+
+    def tree(self):
+        return {str(p.relative_to(self.root)): p.read_bytes()
+                for p in sorted(self.root.rglob("*")) if p.is_file()}
+
+    def case_json(self, name):
+        return json.loads((self.cases / name / "case.json").read_text())
+
+    def test_generated_case_names(self):
+        for name in ("constants-d4-d12", "constants-d4_0_4-d11_5-2",
+                     "commands-d5-d6_5-10"):
+            self.assertTrue(is_generated(name), name)
+        for name in ("pilot", "multicast", "d4shared", "twointernal",
+                     "constants-d4-d99", "constants-d4-d12-1", "constants-d4-d12-x",
+                     "-d4-d12"):
+            self.assertFalse(is_generated(name), name)
+
+    def test_groups_by_area_and_range(self):
+        forms = [gen_form("TAB"), gen_form("EMPTY", "b"), gen_form("EMPTY", "a"),
+                 gen_form("PI", vmin="d5"), gen_form("beep", area="commands"),
+                 gen_form("QUOTE", vmin="d4.0.4", vmax="d11.5")]
+        specs = plan_cases(forms)
+        self.assertEqual([s.name for s in specs], [
+            "commands-d4-d12", "constants-d4-d12",
+            "constants-d4_0_4-d11_5", "constants-d5-d12"])
+        spec = specs[1]
+        self.assertEqual(spec.versions, ("d4", "d12"))
+        self.assertEqual([(m.number, m.name, m.type) for m in spec.members],
+                         [(1, "EMPTY", "movie"), (2, "TAB", "movie")])
+        self.assertEqual([f.id for f in spec.members[0].forms], ["a", "b"])
+
+    def test_member_per_script_type(self):
+        forms = [gen_form("EMPTY"), gen_form("EMPTY", "p", script_type="parent")]
+        (spec,) = plan_cases(forms)
+        self.assertEqual([(m.number, m.type) for m in spec.members],
+                         [(1, "movie"), (2, "parent")])
+
+    def test_split_over_max_members(self):
+        forms = [gen_form(name) for name in ("E", "D", "C", "B", "A")]
+        specs = plan_cases(forms, max_members=2)
+        self.assertEqual([s.name for s in specs], [
+            "constants-d4-d12", "constants-d4-d12-2", "constants-d4-d12-3"])
+        self.assertEqual([[(m.number, m.name) for m in s.members] for s in specs],
+                         [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")], [(1, "E")]])
+
+    def test_inserted_entry_keeps_existing_numbers(self):
+        self.add_entry("TAB")
+        self.generate()
+        case = self.cases / "constants-d4-d12"
+        before = {p: p.read_bytes() for p in (case / "source").rglob("*")
+                  if p.is_file()}
+        self.assertEqual(self.members(case.name), [(1, "EMPTY"), (2, "TAB")])
+        self.add_entry("BACKSPACE")  # sorts first
+        self.assertEqual(self.generate(), [case.name])
+        self.assertEqual(self.members(case.name),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "BACKSPACE")])
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(), data, path)
+        self.assertEqual(
+            (case / "source" / "verbose" / "Internal" / "m3.ls").read_text(),
+            "on test3\n  put BACKSPACE into x\nend\n")
+        self.assertEqual(self.generate(), [])
+
+    def test_inserted_entry_does_not_cross_split(self):
+        self.entries[:] = []
+        for name in ("E", "D", "C", "B", "A"):
+            self.add_entry(name)
+        self.generate(max_members=2)
+        names = ["constants-d4-d12", "constants-d4-d12-2",
+                 "constants-d4-d12-3"]
+        self.assertEqual([self.members(n) for n in names],
+                         [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")], [(1, "E")]])
+        self.add_entry("0")
+        self.assertEqual(self.generate(max_members=2), ["constants-d4-d12-3"])
+        self.assertEqual([self.members(n) for n in names],
+                         [[(1, "A"), (2, "B")], [(1, "C"), (2, "D")],
+                          [(1, "E"), (2, "0")]])
+        # A full set of cases continues in a new one.
+        self.add_entry("00")
+        self.assertEqual(self.generate(max_members=2), ["constants-d4-d12-4"])
+        self.assertEqual(self.members("constants-d4-d12-4"), [(1, "00")])
+
+    def test_removed_entry_leaves_others_numbered(self):
+        self.add_entry("TAB")
+        self.add_entry("ZERO")
+        self.generate()
+        del self.entries[0]  # EMPTY, member 1
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["constants-d4-d12"])
+        self.assertEqual(self.members("constants-d4-d12"), [(2, "TAB"), (3, "ZERO")])
+        self.add_entry("QUOTE")
+        self.generate()
+        self.assertEqual(self.members("constants-d4-d12"),
+                         [(2, "TAB"), (3, "ZERO"), (4, "QUOTE")])
+
+    def test_entry_moving_range_leaves_its_case(self):
+        self.add_entry("TAB")
+        self.generate()
+        self.entries[1]["versions"] = {"min": "d4", "max": "d12"}  # PI
+        self.entries[1]["forms"][0]["dot"] = "put PI into x"
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["constants-d4-d12",
+                                           "constants-d5-d6_5"])
+        self.assertEqual(self.members("constants-d4-d12"),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "PI")])
+
+    def test_unsafe_entry_name_gets_safe_member_name(self):
+        forms = [gen_form("/", verbose="set x to 4 / 2", kind="operator"),
+                 gen_form("*", verbose="set x to 4 * 2", kind="operator")]
+        (spec,) = plan_cases(forms)
+        self.assertEqual([m.name for m in spec.members], ["entry1", "entry2"])
+        write_cases([spec], self.cases)
+        self.assertEqual(validate_case(self.cases / spec.name), [])
+        members = self.case_json(spec.name)["casts"][0]["members"]
+        self.assertEqual([m["covers"] for m in members],
+                         [["constants/*/basic"], ["constants///basic"]])
+
+    def test_long_entry_name_gets_safe_member_name(self):
+        forms = [gen_form("a" * 31), gen_form("b" * 32)]
+        (spec,) = plan_cases(forms)
+        self.assertEqual([m.name for m in spec.members], ["a" * 31, "entry2"])
+        self.assertEqual(spec.members[1].forms[0].key, "constants/%s/basic" % ("b" * 32))
+
+    def test_skips_forms_covered_by_hand_written_case(self):
+        write_json(self.cases / "pilot" / "case.json", {
+            "description": "d", "versions": {"min": "d4", "max": "d12"},
+            "syntaxes": ["verbose", "dot"],
+            "casts": [{"name": "Internal", "external": False, "members": [
+                {"number": 1, "name": "m", "type": "movie", "source": "m.ls",
+                 "covers": ["constants/EMPTY/put"]}]}]})
+        self.generate()
+        self.assertEqual(sorted(p.name for p in self.cases.iterdir()),
+                         ["constants-d5-d6_5", "pilot"])
+        # Generated cases' own covers do not count as hand-written.
+        write_json(self.cases / "pilot" / "case.json", {})
+        self.generate()
+        self.assertEqual(hand_written_covers(self.root, load_inventory(self.root)), set())
+        self.assertTrue((self.cases / "constants-d4-d12" / "case.json").is_file())
+
+    def test_hand_written_case_must_cover_like_coverage(self):
+        # A case that does not span the form's range or has another member
+        # type does not cover it, so the form still gets a generated case.
+        for versions, member_type in ((("d7", "d12"), "movie"), (("d4", "d12"), "parent")):
+            write_json(self.cases / "pilot" / "case.json", {
+                "description": "d", "versions": {"min": versions[0], "max": versions[1]},
+                "syntaxes": ["verbose", "dot"],
+                "casts": [{"name": "Internal", "external": False, "members": [
+                    {"number": 1, "name": "m", "type": member_type, "source": "m.ls",
+                     "covers": ["constants/EMPTY/put"]}]}]})
+            self.assertEqual(hand_written_covers(self.root, load_inventory(self.root)), set())
+            self.generate()
+            self.assertEqual(self.members("constants-d4-d12"), [(1, "EMPTY")])
+
+    def test_dot_sources_only_from_d7(self):
+        self.generate()
+        late, early = self.cases / "constants-d4-d12", self.cases / "constants-d5-d6_5"
+        self.assertEqual(self.case_json(late.name)["syntaxes"], ["verbose", "dot"])
+        self.assertEqual(self.case_json(early.name)["syntaxes"], ["verbose"])
+        self.assertTrue((late / "source" / "dot" / "Internal" / "m1.ls").is_file())
+        self.assertTrue((early / "source" / "verbose" / "Internal" / "m1.ls").is_file())
+        self.assertFalse((early / "source" / "dot").exists())
+
+    def test_render_movie_script(self):
+        forms = [gen_form("EMPTY", "b", verbose="put RETURN into y"),
+                 gen_form("EMPTY", "a", verbose="if x then\n  beep\nend if")]
+        self.assertEqual(render_script(forms, "verbose", "movie", number=3),
+                         "on test3\n  if x then\n    beep\n  end if\n"
+                         "  put RETURN into y\nend\n")
+
+    def test_render_parent_and_behavior(self):
+        forms = [gen_form("EMPTY", verbose="set x to 1", dot="x = 1")]
+        self.assertEqual(render_script(forms, "dot", "parent"),
+                         "on new me\n  x = 1\n  return me\nend\n")
+        for script_type in ("behavior", "member"):
+            self.assertEqual(render_script(forms, "verbose", script_type),
+                             "on mouseUp me\n  set x to 1\nend\n")
+        events = [gen_form("startMovie", verbose="on startMovie\n  beep\nend",
+                           kind="event")]
+        self.assertEqual(render_script(events, "verbose", "movie"),
+                         "on startMovie\n  beep\nend\n")
+
+    def test_canonical_files_written_and_referenced(self):
+        self.entries[0]["forms"].append(
+            {"id": "set", "verbose": "set x to RETURN", "dot": "x = RETURN",
+             "canonical_verbose": {"d5": "set x to RETURN -- d5"}})
+        self.write_inventory()
+        self.generate()
+        case = self.cases / "constants-d4-d12"
+        self.assertEqual(validate_case(case), [])
+        (member,) = self.case_json(case.name)["casts"][0]["members"]
+        self.assertEqual(member["canonical"], {"d4": "m1.d4.ls", "d5": "m1.d5.ls"})
+        src = case / "source"
+        self.assertEqual((src / "verbose" / "Internal" / "m1.ls").read_text(),
+                         "on test1\n  put EMPTY into x\n  set x to RETURN\nend\n")
+        self.assertEqual((src / "verbose" / "Internal" / "m1.d4.ls").read_text(),
+                         "on test1\n  set x to EMPTY\n  set x to RETURN\nend\n")
+        self.assertEqual((src / "verbose" / "Internal" / "m1.d5.ls").read_text(),
+                         "on test1\n  set x to EMPTY\n  set x to RETURN -- d5\nend\n")
+        self.assertEqual((src / "dot" / "Internal" / "m1.d5.ls").read_text(),
+                         "on test1\n  x = EMPTY\n  x = RETURN\nend\n")
+        # Without per-version keys there is one canonical file.
+        del self.entries[0]["forms"][1]
+        self.write_inventory()
+        self.generate()
+        (member,) = self.case_json(case.name)["casts"][0]["members"]
+        self.assertEqual(member["canonical"], "m1.canonical.ls")
+        self.assertEqual(sorted(p.name for p in (src / "dot" / "Internal").iterdir()),
+                         ["m1.canonical.ls", "m1.ls"])
+        self.assertEqual((src / "dot" / "Internal" / "m1.canonical.ls").read_text(),
+                         "on test1\n  x = EMPTY\nend\n")
+        # Without any canonical text there is none.
+        early = self.case_json("constants-d5-d6_5")["casts"][0]["members"][0]
+        self.assertNotIn("canonical", early)
+
+    def test_generated_case_validates(self):
+        self.generate()
+        for case in sorted(self.cases.iterdir()):
+            self.assertEqual(validate_case(case), [])
+        data = self.case_json("constants-d4-d12")
+        self.assertEqual(data["movie"], "GEN.dir")
+        self.assertEqual(data["versions"], {"min": "d4", "max": "d12"})
+        (cast,) = data["casts"]
+        self.assertEqual((cast["name"], cast["external"]), ("Internal", False))
+        self.assertEqual(cast["members"][0]["covers"], ["constants/EMPTY/put"])
+        self.assertEqual(cast["members"][0]["name"], "EMPTY")
+        self.assertEqual(cast["members"][0]["source"], "m1.ls")
+
+    def test_deterministic(self):
+        self.assertEqual(self.generate(),
+                         ["constants-d4-d12", "constants-d5-d6_5"])
+        first = self.tree()
+        self.assertEqual(self.generate(), [])
+        self.assertEqual(self.tree(), first)
+        for path in self.root.rglob("*.ls"):
+            self.assertNotIn(b"\r", path.read_bytes())
+
+    def test_never_touches_files_expected_or_hand_cases(self):
+        self.generate()
+        gen = self.cases / "constants-d4-d12"
+        kept = {gen / "files" / "d7-win-dot" / "GEN.dxr": b"movie",
+                gen / "expected" / "d7-win-dot" / "GEN.dxr" / "version.txt": b"7",
+                self.cases / "hand" / "case.json": b"{bad",
+                self.cases / "hand" / "source" / "x.ls": b"x",
+                self.cases / "constants-d5-d6_5" / "files" / "a.dir": b"m"}
+        for path, data in kept.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        # Edit a generated source by hand: the generator rewrites it.
+        (gen / "source" / "verbose" / "Internal" / "m1.ls").write_text("junk\n")
+        (gen / "source" / "verbose" / "Internal" / "stray.ls").write_text("junk\n")
+        self.assertEqual(self.generate(), ["constants-d4-d12"])
+        self.assertFalse((gen / "source" / "verbose" / "Internal" / "stray.ls").exists())
+        # Drop PI: its case loses case.json and source/, keeps files/.
+        del self.entries[1]
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["constants-d5-d6_5"])
+        stale = self.cases / "constants-d5-d6_5"
+        self.assertFalse((stale / "case.json").exists())
+        self.assertFalse((stale / "source").exists())
+        for path, data in kept.items():
+            self.assertEqual(path.read_bytes(), data)
+        # A stale case with nothing else in it is removed entirely.
+        (stale / "files" / "a.dir").unlink()
+        (stale / "files").rmdir()
+        self.entries.append({"name": "TAB", "kind": "constant",
+                             "versions": {"min": "d5", "max": "d6"}, 
+                             "forms": [{"id": "put", "verbose": "put TAB into x"}]})
+        self.write_inventory()
+        self.generate()
+        del self.entries[-1]
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["constants-d5-d6"])
+        self.assertFalse((self.cases / "constants-d5-d6").exists())
+
+    def test_reports_changed_after_inventory_edit(self):
+        self.generate()
+        self.entries[1]["forms"][0]["verbose"] = "put PI into y"
+        self.write_inventory()
+        self.assertEqual(self.generate(), ["constants-d5-d6_5"])
+
+    def test_generated_cases_cover_their_forms(self):
+        self.assertTrue(coverage(self.root))
+        self.generate()
+        self.assertEqual(coverage(self.root), [])
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(self.CLI), "--root",
+                               str(self.root)] + list(args),
+                              capture_output=True, text=True)
+
+    def test_cli(self):
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines(), [
+            "changed constants-d4-d12: rebuild its movies",
+            "changed constants-d5-d6_5: rebuild its movies",
+            "2 cases, 2 changed"])
+        self.assertEqual(self.run_cli().stdout.splitlines(), ["2 cases, 0 changed"])
+        (self.cases / "constants-d5-d6_5" / "files").mkdir()
+        del self.entries[1]
+        self.write_inventory()
+        out = self.run_cli("--max-members", "1").stdout.splitlines()
+        self.assertEqual(out[0], "removed constants-d5-d6_5")
+        self.assertIn("stale constants-d5-d6_5", out[1])
+        self.assertEqual(out[-1], "1 cases, 1 changed")
+
+    def test_cli_keeps_member_numbers(self):
+        self.add_entry("TAB")
+        self.run_cli()
+        self.add_entry("BACKSPACE")
+        self.assertEqual(self.run_cli().stdout.splitlines(), [
+            "changed constants-d4-d12: rebuild its movies",
+            "2 cases, 1 changed"])
+        self.assertEqual(self.members("constants-d4-d12"),
+                         [(1, "EMPTY"), (2, "TAB"), (3, "BACKSPACE")])
+
+    def test_cli_refuses_invalid_inventory(self):
+        self.entries[0]["kind"] = "gadget"
+        write_json(self.root / "inventory" / "constants.json",
+                   {"area": "constants", "entries": self.entries})
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("kind", r.stdout)
+        self.assertFalse(self.cases.exists())
 
 
 if __name__ == "__main__":

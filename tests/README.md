@@ -106,3 +106,15 @@ tests/coverage.py [--root DIR] [--check-format]
 ```
 
 `--root` defaults to `tests/data`. It prints the source report's `unbuilt` lines (and the errors of any invalid case), one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered, <n> unbuilt`, and exits 1 on any error, gap or unbuilt variant. It exits 2 when there is no `inventory/` folder, no inventory file, or no form in them. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).
+
+## Generated cases
+
+`generate_cases.py` writes a case for each group of inventory forms that no hand-written case covers, as the coverage check counts it:
+
+```
+tests/generate_cases.py [--root DIR] [--max-members N]
+```
+
+Forms are grouped by area and version range into `cases/<area>-<min>-<max>/` (dots in versions become `_`; a group with more than `--max-members` members, default 40, continues in `-2`, `-3`, …). Each case is a movie `GEN.dir` with one internal cast `Internal`, and one member per entry and script type, numbered from 1 in entry-name order when the case is first generated. After that a member keeps its case and number (matched by its `covers` keys): a new entry gets the next number in the first case of its group with room, or starts a new case, so only that case changes; a removed entry leaves a gap. A member whose range changes moves to its new group's case. The member is named after the entry, or `entry<number>` when the entry name is not a valid member name or is longer than 31 characters. Its source is `m<number>.ls`: the forms as statements, in form-id order, in `on test<number>` (movie script), `on new me` … `return me` (parent) or `on mouseUp me` (behavior, member); an `event` form is a whole handler. Dot sources are written when the range reaches d7. Forms with `canonical_verbose` or `canonical_dot` give the member a canonical file, `m<number>.canonical.ls`, or `m<number>.<version>.ls` per version key.
+
+The generator is deterministic. It only writes `case.json` and `source/` of generated cases, and never `files/` or `expected/`. Any case named `<area>-<min>-<max>` or `<area>-<min>-<max>-<k>` (with real version names) counts as generated, so don't give a hand-written case such a name. A generated case that no longer has forms loses its `case.json` and `source/`; if it still holds built movies it is listed as `stale`, to delete by hand. It refuses to run on an invalid inventory. It prints `changed <case>: rebuild its movies` for each case whose sources changed (build those, then regenerate the approved output and run the source report), and `<n> cases, <n> changed`. Do not edit a generated case by hand: change the inventory and run the generator again.
