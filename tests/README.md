@@ -74,3 +74,23 @@ tests/run_tests.py --projectorrays build/projectorrays --regenerate
 ```
 
 This replaces each approved folder completely. Review the diff (`git -C tests/data diff`) before committing, and check that every change is intended.
+
+## Source report
+
+The authored source is the truth; approved output is only a snapshot. `source_report.py` compares each approved `.ls` with the source (or canonical) text named in `case.json`, and lists the ones that differ, which are decompiler bugs:
+
+```
+tests/source_report.py [--root DIR] [--filter SUBSTR] [--diff]
+```
+
+`--root` defaults to `tests/data`. Members are found in the dump by number. A line per problem:
+
+- `differs <case>/<variant>/<input> <cast> #<member>`: the dump differs from the source; `--diff` adds the unified diff.
+- `missing <case>/<variant>/<input> <cast> #<member>`: no dump for the member.
+- `no-source <case>/<variant>/<input> <cast> #<member>`: the source or canonical file for the variant's syntax is absent.
+- `wrong-type <case>/<variant>/<input> <cast> #<member> (found <file>)`: the member's dump has another script type than its `type`.
+- `misplaced <case>/<variant>/<input> <cast> (found <folders>)`: the input has no dump folder named after the cast, only other ones.
+- `unmatched <case>/<variant>/<input>`: the input is neither the movie nor an external cast.
+- `unbuilt <case>/<variant>`: a declared variant has no `files/` or `expected/` folder; `unbuilt <case>/<variant>/<cast>`: the variant has no approved input for the cast (the movie for an internal cast).
+
+Both sides are normalized first (line ends, trailing whitespace, final newline); leading indentation counts. The last line is `<n> match, <n> differ, <n> missing, <n> unmatched, <n> no-source, <n> misplaced, <n> wrong-type, <n> unbuilt`. The exit code is 0 even when scripts differ, and 2 when a case is invalid or there are no cases (for example when the submodule is not checked out).
