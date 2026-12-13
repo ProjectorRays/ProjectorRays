@@ -19,6 +19,7 @@ from harness.snapshot import (
     write_snapshot,
 )
 from harness.casefmt import canonical_file, check_cases, validate_case
+from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
 
@@ -478,6 +479,143 @@ class CaseFormatTests(unittest.TestCase):
         errors = check_cases(root)
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].startswith("broken:"))
+
+
+class CliTests(unittest.TestCase):
+    RUN_TESTS = Path(__file__).parent / "run_tests.py"
+    STUB_PATH = Path(__file__).parent / "stub_projectorrays.py"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "corpus"
+        self.group = self.root / "cases" / "demo" / "files" / "d5-win-verbose"
+        self.group.mkdir(parents=True)
+        self.demo = self.write_input("demo.dxr", {
+            "version": "5", "scripts": {"Internal/1.ls": "on x\nend\n"}})
+        self.demo2 = self.write_input("DEMO2.DXR", {
+            "version": "5", "scripts": {"Internal/2.ls": "on y\nend\n"}})
+
+    def write_input(self, name, spec):
+        path = self.group / name
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        return path
+
+    def run_cli(self, *args, root=True):
+        cmd = [sys.executable, str(self.RUN_TESTS),
+               "--projectorrays", str(self.STUB_PATH),
+               "--wrapper", shlex.quote(sys.executable)]
+        if root:
+            cmd += ["--root", str(self.root)]
+        return subprocess.run(cmd + list(args), capture_output=True, text=True)
+
+    def test_input_rejects_filter_and_root(self):
+        for extra in (["--filter", "x"], ["--root", str(self.root)]):
+            result = self.run_cli("--input", str(self.demo), *extra, root=False)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("cannot be used with --input", result.stderr)
+
+    def test_find_inputs_case_insensitive(self):
+        names = [t.name for t in find_inputs(self.root)]
+        self.assertEqual(names, ["demo/d5-win-verbose/DEMO2.DXR",
+                                 "demo/d5-win-verbose/demo.dxr"])
+
+    def test_testinput_syntax(self):
+        base = Path("c/cases/x/files")
+        self.assertEqual(TestInput.from_path(base / "d7-win-verbose" / "m.dxr").syntax, "verbose")
+        self.assertEqual(TestInput.from_path(base / "d8-mac-dot" / "m.dxr").syntax, "dot")
+        self.assertIsNone(TestInput.from_path(base / "misc" / "m.dxr").syntax)
+
+    def test_run_one_uses_variant_syntax(self):
+        group = self.root / "cases" / "syn" / "files" / "d8-mac-dot"
+        group.mkdir(parents=True)
+        path = group / "m.dxr"
+        path.write_text(json.dumps(SyntaxHelper.spec), encoding="utf-8")
+        result = self.run_cli("--input", str(path), "--regenerate", root=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = self.root / "cases" / "syn" / "expected" / "d8-mac-dot" / "m.dxr"
+        self.assertEqual((out / "casts/Internal/1.ls").read_text(), "dot\n")
+        result = self.run_cli("--input", str(path), root=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_expected_dir_for(self):
+        self.assertEqual(
+            expected_dir_for(Path("x/cases/demo/files/d5-win-verbose/demo.dxr")),
+            Path("x/cases/demo/expected/d5-win-verbose/demo.dxr"))
+
+    def test_no_approved_output_fails(self):
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no approved output yet", result.stdout)
+
+    def test_regenerate_then_pass(self):
+        result = self.run_cli("--regenerate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        expected = self.root / "cases" / "demo" / "expected" / "d5-win-verbose"
+        self.assertTrue((expected / "demo.dxr").is_dir())
+        self.assertTrue((expected / "DEMO2.DXR").is_dir())
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("ok   "), 2)
+
+    def test_change_detected(self):
+        self.run_cli("--regenerate")
+        self.write_input("demo.dxr", {
+            "version": "5", "scripts": {"Internal/1.ls": "on z\nend\n"}})
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed casts/", result.stdout)
+
+    def test_single_input(self):
+        result = self.run_cli("--input", str(self.demo), "--regenerate", root=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("wrote "), 1)
+        self.assertIn("demo/d5-win-verbose/demo.dxr", result.stdout)
+
+    def test_filter(self):
+        result = self.run_cli("--filter", "DEMO2", "--regenerate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("wrote "), 1)
+        self.assertIn("DEMO2.DXR", result.stdout)
+
+    def test_decompile_failure_reported(self):
+        self.write_input("demo.dxr", {"exit": 2, "stderr": "boom\n"})
+        result = self.run_cli("--filter", "demo.dxr")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("projectorrays exited with 2", result.stdout)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_relative_input(self):
+        cmd = [sys.executable, str(self.RUN_TESTS), "--projectorrays",
+               str(self.STUB_PATH), "--wrapper", shlex.quote(sys.executable),
+               "--input", "d5-win-verbose/demo.dxr", "--regenerate"]
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                cwd=str(self.group.parent))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("wrote demo/d5-win-verbose/demo.dxr", result.stdout)
+
+    def test_input_outside_layout(self):
+        stray = Path(self._tmp.name) / "stray.dxr"
+        stray.write_text("{}")
+        result = self.run_cli("--input", str(stray), root=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("<case>/files/<group>/<file>", result.stderr)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_empty_root_passes(self):
+        empty = Path(self._tmp.name) / "empty"
+        empty.mkdir()
+        cmd = [sys.executable, str(self.RUN_TESTS), "--projectorrays",
+               str(self.STUB_PATH), "--root", str(empty)]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("no test inputs found", result.stdout)
+
+    def test_check_cases_flag(self):
+        (self.root / "cases" / "demo" / "case.json").write_text("{not json")
+        result = self.run_cli("--check-cases")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("demo:", result.stdout)
 
 
 if __name__ == "__main__":

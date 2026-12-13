@@ -38,3 +38,23 @@ Folders under `files/` and `expected/` are named `d<version>-<platform>-<syntax>
 - Versions, in order: `d4 d4.0.4 d5 d6 d6.5 d7 d8 d8.5 d9 d10 d11 d11.5 d12`.
 - Platforms: `win`, `mac`.
 - Syntaxes: `verbose`, `dot`. Variants before `d7` must be `verbose`.
+
+## Running the tests
+
+Run the script:
+
+```
+tests/run_tests.py --projectorrays build/projectorrays
+tests/run_tests.py --projectorrays build/projectorrays --filter repeat
+tests/run_tests.py --projectorrays build/projectorrays --input tests/data/cases/<case>/files/<variant>/<file>
+```
+
+## Regenerating approved output
+
+After an intended change in decompiler output, regenerate the approved files:
+
+```
+tests/run_tests.py --projectorrays build/projectorrays --regenerate
+```
+
+This replaces each approved folder completely. Review the diff (`git -C tests/data diff`) before committing, and check that every change is intended.
