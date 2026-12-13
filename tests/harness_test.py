@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ from harness.inventory import Form, check_inventory, coverage, load_inventory
 from harness.generate import (
     existing_members, hand_written_covers, is_generated, plan_cases,
     render_script, write_cases)
+from harness.opcodes import opcode_names, scan_lasm
 from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
@@ -1555,6 +1557,90 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("kind", r.stdout)
         self.assertFalse(self.cases.exists())
+
+
+REPO = Path(__file__).resolve().parent.parent
+LASM_DIR = Path("cases/c1/expected/d5-win-verbose/M.dir/casts/Internal")
+
+
+class OpcodeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "cases").mkdir()
+
+    def names_file(self, names):
+        path = self.root / "names.cpp"
+        body = "".join('\t{ kOp%s,\t\t"%s" },\n' % (n.capitalize(), n) for n in names)
+        path.write_text("std::map<unsigned int, std::string> StandardNames::opcodeNames = {\n"
+                        "\t// single-byte\n" + body + "};\n\n"
+                        "std::map<unsigned int, std::string> StandardNames::binaryOpNames = {\n"
+                        '\t{ kOpMul, "*" }\n};\n')
+        return path
+
+    def lasm(self, name, data):
+        path = self.root / LASM_DIR / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def run_cli(self, names):
+        cli = str(Path(__file__).resolve().parent / "opcode_coverage.py")
+        return subprocess.run([sys.executable, cli, "--root", str(self.root),
+                               "--names", str(self.names_file(names))],
+                              capture_output=True, text=True)
+
+    def test_names_parsed_in_order(self):
+        self.assertEqual(opcode_names(self.names_file(["ret", "pushint8"])),
+                         ["ret", "pushint8"])
+
+    def test_names_missing_map(self):
+        path = self.root / "names.cpp"
+        path.write_text('std::map<unsigned int, std::string> binaryOpNames = {\n'
+                        '\t{ kOpMul, "*" }\n};\n')
+        with self.assertRaises(ValueError):
+            opcode_names(path)
+
+    def test_real_names_match_enum(self):
+        names = opcode_names(REPO / "src" / "lingodec" / "names.cpp")
+        enum = (REPO / "src" / "lingodec" / "enums.h").read_text()
+        count = len(re.findall(r"^\s*kOp\w+\s*=", enum, re.MULTILINE))
+        self.assertEqual(len(names), count)
+        self.assertIn("ret", names)
+        self.assertIn("newobj", names)
+
+    def test_scan_finds_opcodes(self):
+        text = b"on x\n  [  0] pushint8 1 ...... <1>\n  [  2] ret\n"
+        path = self.lasm("MovieScript 1.lasm", text)
+        (path.parent / "MovieScript 1.ls").write_bytes(b"  [  0] pushzero\n")
+        found = scan_lasm(self.root)
+        self.assertEqual(set(found), {"pushint8", "ret"})
+        self.assertEqual(found["ret"], [path])
+
+    def test_scan_non_utf8_bytes(self):
+        self.lasm("m.lasm", b"on x\n  [  0] pushcons 0 ...... <\"\x8e\xff\">\n")
+        self.assertEqual(set(scan_lasm(self.root)), {"pushcons"})
+
+    def test_cli_reports_unseen_and_unknown(self):
+        self.lasm("m.lasm", b"on x\n  [  0] pushint8 1\n  [  2] unk2B 3\n  [  4] ret\n")
+        result = self.run_cli(["ret", "pushint8", "pushzero"])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0], "unseen pushzero")
+        self.assertTrue(lines[1].startswith("unknown unk2B in cases/c1/"), lines[1])
+        self.assertEqual(lines[2], "3 opcodes, 2 seen")
+        self.assertEqual(len(lines), 3)
+
+    def test_cli_all_seen(self):
+        self.lasm("m.lasm", b"on x\n  [  0] pushint8 1\n  [  2] ret\n")
+        result = self.run_cli(["ret", "pushint8"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "2 opcodes, 2 seen")
+
+    def test_cli_no_lasm(self):
+        result = self.run_cli(["ret"])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

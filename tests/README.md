@@ -107,6 +107,16 @@ tests/coverage.py [--root DIR] [--check-format]
 
 `--root` defaults to `tests/data`. It prints the source report's `unbuilt` lines (and the errors of any invalid case), one line per uncovered form (`uncovered <key>`) and per `covers` key that names no form, then `<n> forms, <n> covered, <n> unbuilt`, and exits 1 on any error, gap or unbuilt variant. It exits 2 when there is no `inventory/` folder, no inventory file, or no form in them. `--check-format` checks the inventory format only (this is the `inventory-format` ctest).
 
+## Opcode coverage
+
+The inventory only measures what it lists. `opcode_coverage.py` measures the corpus against the decompiler instead: every opcode in `src/lingodec/names.cpp` should appear in some approved `.lasm` dump.
+
+```
+tests/opcode_coverage.py [--root DIR] [--names FILE]
+```
+
+`--root` defaults to `tests/data` and `--names` to `src/lingodec/names.cpp`. It prints `unseen <name>` for each opcode no dump uses, `unknown <name> in <file>` for each instruction name that isn't a known opcode (the decompiler prints `unk<hex>` for those), then `<n> opcodes, <n> seen`. It exits 0 when every opcode is seen and none is unknown, 1 otherwise, and 2 when there are no `.lasm` files or the names can't be read. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one.
+
 ## Generated cases
 
 `generate_cases.py` writes a case for each group of inventory forms that no hand-written case covers, as the coverage check counts it:
