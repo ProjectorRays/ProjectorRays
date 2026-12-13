@@ -18,6 +18,7 @@ from harness.snapshot import (
     produce_snapshot,
     write_snapshot,
 )
+from harness.casefmt import canonical_file, check_cases, validate_case
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
 
@@ -218,6 +219,265 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(compare_snapshot(snap, self.tmp / "expected"), [])
         diffs = compare_snapshot({"casts/A/s.ls": b"put \x8f\n"}, self.tmp / "expected")
         self.assertEqual(diffs[0].kind, "changed")
+
+
+class CaseFormatTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.case = Path(self._tmp.name) / "demo"
+        self.data = {
+            "description": "demo case",
+            "versions": {"min": "d4", "max": "d12"},
+            "syntaxes": ["verbose", "dot"],
+            "movie": "movie.dir",
+            "casts": [{
+                "name": "Internal",
+                "external": False,
+                "members": [{"number": 1, "name": "init", "type": "movie",
+                             "source": "init.ls"}],
+            }],
+        }
+        for syntax in ("verbose", "dot"):
+            src = self.case / "source" / syntax / "Internal"
+            src.mkdir(parents=True)
+            (src / "init.ls").write_text("on startMovie\nend\n")
+        (self.case / "files" / "d5-win-verbose").mkdir(parents=True)
+        (self.case / "files" / "d8-win-dot").mkdir(parents=True)
+        self.write_json()
+
+    def write_json(self):
+        (self.case / "case.json").write_text(json.dumps(self.data))
+
+    def member(self):
+        return self.data["casts"][0]["members"][0]
+
+    def test_valid_case_has_no_errors(self):
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_missing_case_json(self):
+        (self.case / "case.json").unlink()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("case.json", errors[0])
+        self.assertTrue(errors[0].startswith("demo:"))
+
+    def test_invalid_json(self):
+        (self.case / "case.json").write_text("{not json")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("case.json", errors[0])
+
+    def test_wrong_field_types_do_not_raise(self):
+        for data in ([], {"description": 5, "versions": "x", "syntaxes": 1,
+                          "movie": 3, "casts": {}}):
+            (self.case / "case.json").write_text(json.dumps(data))
+            self.assertTrue(validate_case(self.case))
+
+    def add_canonical(self, value, *names):
+        self.member()["canonical"] = value
+        for syntax in ("verbose", "dot"):
+            for name in names:
+                (self.case / "source" / syntax / "Internal" / name).write_text("x\n")
+        self.write_json()
+
+    def test_covers_must_be_strings(self):
+        self.member()["covers"] = ["a/b/c"]
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+        for bad in ("a/b/c", [1], [""], []):
+            self.member()["covers"] = bad
+            self.write_json()
+            errors = validate_case(self.case)
+            self.assertTrue(any("covers" in e for e in errors), bad)
+
+    def test_canonical_string_ok(self):
+        self.add_canonical("c.ls", "c.ls")
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_canonical_by_version_ok(self):
+        self.add_canonical({"d4": "a.ls", "d5": "b.ls"}, "a.ls", "b.ls")
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_canonical_unknown_version_key(self):
+        self.add_canonical({"d99": "a.ls"}, "a.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("canonical", errors[0])
+
+    def test_canonical_key_outside_range(self):
+        self.data["versions"]["min"] = "d5"
+        self.add_canonical({"d4": "a.ls"}, "a.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("canonical", errors[0])
+
+    def test_canonical_missing_file(self):
+        self.add_canonical("c.ls")
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(any("source/dot/Internal/c.ls" in e for e in errors))
+
+    def test_canonical_bad_type(self):
+        for value in (3, {}, "", {"d5": ""}, {"d5": 3}):
+            self.add_canonical(value)
+            errors = validate_case(self.case)
+            self.assertTrue(errors, value)
+            self.assertIn("canonical", errors[0])
+
+    def test_canonical_file_selection(self):
+        m = {"source": "s.ls", "canonical": {"d4": "a.ls", "d5": "b.ls"}}
+        self.assertEqual(canonical_file(m, "d4"), "a.ls")
+        self.assertEqual(canonical_file(m, "d4.0.4"), "a.ls")
+        self.assertEqual(canonical_file(m, "d5"), "b.ls")
+        self.assertEqual(canonical_file(m, "d12"), "b.ls")
+        m = {"source": "s.ls", "canonical": {"d5": "b.ls"}}
+        self.assertEqual(canonical_file(m, "d4"), "s.ls")
+        self.assertEqual(canonical_file({"source": "s.ls"}, "d4"), "s.ls")
+        self.assertEqual(canonical_file({"source": "s.ls", "canonical": "c.ls"}, "d4"), "c.ls")
+
+    def test_missing_source_file(self):
+        (self.case / "source" / "dot" / "Internal" / "init.ls").unlink()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("source/dot/Internal/init.ls", errors[0])
+
+    def test_bad_variant_folder(self):
+        (self.case / "files" / "d5-linux-verbose").mkdir()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("d5-linux-verbose", errors[0])
+
+    def test_variant_outside_version_range(self):
+        self.data["versions"]["max"] = "d6"
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertTrue(any("d8-win-dot" in e and "outside" in e for e in errors))
+
+    def test_variant_syntax_not_listed(self):
+        self.data["syntaxes"] = ["verbose"]
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("d8-win-dot", errors[0])
+
+    def test_expected_folders_are_checked(self):
+        (self.case / "expected" / "d9-mac-verbose").mkdir(parents=True)
+        (self.case / "expected" / "bogus").mkdir()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("bogus", errors[0])
+
+    def test_non_ascii_or_forbidden_names(self):
+        for name in ("Caf\u00e9", "a/b", "a:b", 'a"b', "a?", "tab\t"):
+            self.member()["name"] = name
+            self.write_json()
+            errors = validate_case(self.case)
+            self.assertEqual(len(errors), 1, name)
+            self.assertIn("name", errors[0])
+        self.member()["name"] = "ok name_1"
+        self.data["casts"][0]["name"] = "Caf\u00e9"
+        self.write_json()
+        self.assertTrue(any("name" in e for e in validate_case(self.case)))
+
+    def test_orphaned_expected_output(self):
+        (self.case / "files" / "d5-win-verbose" / "a.dxr").write_text("{}")
+        (self.case / "expected" / "d5-win-verbose" / "a.dxr").mkdir(parents=True)
+        self.assertEqual(validate_case(self.case), [])
+        (self.case / "expected" / "d5-win-verbose" / "gone.dxr").mkdir()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("gone.dxr", errors[0])
+
+    def test_bad_member_type(self):
+        self.member()["type"] = "score"
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("type", errors[0])
+
+    def test_cast_member_script_type(self):
+        self.member()["type"] = "member"
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_duplicate_member_number(self):
+        self.data["casts"][0]["members"].append(
+            {"number": 1, "name": "other", "type": "behavior", "source": "init.ls"})
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("duplicate", errors[0])
+
+    def test_dot_requires_d7(self):
+        self.data["versions"]["max"] = "d6"
+        self.data["syntaxes"] = ["verbose", "dot"]
+        (self.case / "files" / "d8-win-dot").rmdir()
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("dot", errors[0])
+
+    def test_verbose_required_before_d7(self):
+        self.data["syntaxes"] = ["dot"]
+        (self.case / "files" / "d5-win-verbose").rmdir()
+        self.write_json()
+        errors = validate_case(self.case)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("verbose", errors[0])
+        self.data["versions"]["min"] = "d7"
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_versions_min_after_max(self):
+        self.data["versions"] = {"min": "d8", "max": "d5"}
+        self.write_json()
+        self.assertTrue(any("min" in e for e in validate_case(self.case)))
+
+    def test_internal_cast_rules(self):
+        self.data["casts"][0]["external"] = True
+        self.write_json()
+        self.assertTrue(any("internal" in e for e in validate_case(self.case)))
+
+    def test_two_internal_casts(self):
+        self.data["casts"].append(dict(self.data["casts"][0], name="Second"))
+        for syntax in ("verbose", "dot"):
+            src = self.case / "source" / syntax
+            shutil.copytree(src / "Internal", src / "Second")
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_null_movie_allows_no_internal_cast(self):
+        self.data["movie"] = None
+        self.data["casts"][0]["external"] = True
+        self.write_json()
+        self.assertEqual(validate_case(self.case), [])
+
+    def test_null_movie_rejects_internal_cast(self):
+        self.data["movie"] = None
+        self.write_json()
+        self.assertIn("demo: a case without a movie cannot have an internal cast",
+                      validate_case(self.case))
+
+    def test_source_must_be_utf8(self):
+        (self.case / "source" / "dot" / "Internal" / "init.ls").write_bytes(b"-- \xa5\n")
+        self.write_json()
+        self.assertEqual(validate_case(self.case),
+                         ["demo: source file source/dot/Internal/init.ls is not UTF-8"])
+
+    def test_check_cases_empty_root(self):
+        root = Path(self._tmp.name) / "empty"
+        root.mkdir()
+        self.assertEqual(check_cases(root), [])
+
+    def test_check_cases_collects_errors(self):
+        root = Path(self._tmp.name) / "repo"
+        (root / "cases").mkdir(parents=True)
+        self.case.rename(root / "cases" / "demo")
+        (root / "cases" / "broken").mkdir()
+        errors = check_cases(root)
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith("broken:"))
 
 
 if __name__ == "__main__":

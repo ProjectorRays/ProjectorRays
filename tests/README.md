@@ -4,6 +4,33 @@ The tests run `projectorrays` on Director movies and compare the decompiled scri
 
 Everything in `tests/` is under the 0BSD license (see `LICENSE`).
 
+## Layout of a case
+
+Each case is a folder under `cases/` in the test corpus:
+
+```
+cases/<case>/
+  case.json                      description, version range, syntaxes, casts and members
+  source/<syntax>/<cast>/<script>.ls|.lasm   the original Lingo for each script, in UTF-8
+  files/<variant>/<movie>.dxr    the compiled movies (input files, never modified)
+  expected/<variant>/<movie>.dxr/
+    version.txt
+    warnings.txt
+    casts/<cast>/<script>.ls|.lasm
+```
+
+`expected/` mirrors `files/`: the approved output for `files/<variant>/<movie>` is in `expected/<variant>/<movie>/`. Input files can have the extensions `.dir .dxr .dcr .cst .cxt .cct`, in any case.
+
+`movie` is the movie's file name, or `null` for a case with only external casts. A case with a movie needs at least one internal cast (`"external": false`), and a case without one cannot have any.
+
+Each member has a `type`: `movie` (movie script), `behavior` (behavior; a score script before Director 6), `parent` (parent script; a score script in Director 4) or `member` (cast member script: a script attached to a non-script member, such as a button). The decompiler names the dump after the type, as `MovieScript`, `ScoreScript`/`BehaviorScript`, `ScoreScript`/`ParentScript` or `CastScript` `<number>`.
+
+`syntaxes` must include `verbose` when the range starts before `d7`. A case should have `files/` and `expected/` for every variant it declares: each version in its range, on `win` and `mac`, in each syntax (`dot` only from `d7`), except `d4-win`, which no Director build makes.
+
+A member may have a `canonical` text file, the expected decompiler output when the source spells something differently but compiles identically, or when correct output differs by Director version (for example `cast` before Director 5 and `member` from Director 5). It is either a file name, or an object mapping a version to a file name, which applies from that version up to the next key (for versions before the first key the `source` is used). Every named file must exist under `source/<syntax>/<cast>/` for each syntax.
+
+Cast and member names in `case.json` must be printable ASCII without characters forbidden in Windows file names, because the decompiler writes them as raw bytes into file names. Non-ASCII bytes would give different dumps on Windows and Linux, and may make the Windows build fail, since it decodes file names as UTF-8.
+
 ## Variant names
 
 Folders under `files/` and `expected/` are named `d<version>-<platform>-<syntax>`, for example `d5-win-verbose`.
