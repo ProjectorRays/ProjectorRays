@@ -194,6 +194,14 @@ double ReadStream::readAppleFloat80() {
 	f64exp <<= 52;
 	uint64_t f64fract = fraction >> 11;
 	uint64_t f64bin = f64sign | f64exp | f64fract;
+	if (exponent != 0 && exponent != 0x7fff) {
+		// Round the 11 fraction bits a double can't hold to the nearest value, ties to even.
+		// A carry out of the fraction raises the exponent, as it should.
+		uint64_t dropped = fraction & 0x7ff;
+		if (dropped > 0x400 || (dropped == 0x400 && (f64fract & 1))) {
+			f64bin++;
+		}
+	}
 	return *(double *)(&f64bin);
 }
 
