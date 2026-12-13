@@ -27,7 +27,7 @@ from harness.inventory import Form, check_inventory, coverage, load_inventory
 from harness.generate import (
     existing_members, hand_written_covers, is_generated, plan_cases,
     render_script, write_cases)
-from harness.opcodes import opcode_names, scan_lasm
+from harness.opcodes import load_unreachable, opcode_names, scan_lasm
 from harness.discovery import TestInput, expected_dir_for, find_inputs
 from harness.variants import (
     NO_BUILD, Variant, case_variants, parse_variant, version_index)
@@ -1641,14 +1641,65 @@ class OpcodeTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertEqual(lines[0], "unseen pushzero")
         self.assertTrue(lines[1].startswith("unknown unk2B in cases/c1/"), lines[1])
-        self.assertEqual(lines[2], "3 opcodes, 2 seen")
+        self.assertEqual(lines[2], "3 opcodes, 2 seen, 0 unreachable")
         self.assertEqual(len(lines), 3)
 
     def test_cli_all_seen(self):
         self.lasm("m.lasm", b"on x\n  [  0] pushint8 1\n  [  2] ret\n")
         result = self.run_cli(["ret", "pushint8"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.splitlines()[-1], "2 opcodes, 2 seen")
+        self.assertEqual(result.stdout.splitlines()[-1],
+                         "2 opcodes, 2 seen, 0 unreachable")
+
+    def unreachable(self, data):
+        (self.root / "opcodes.json").write_text(json.dumps(data))
+
+    def test_load_unreachable_absent(self):
+        self.assertEqual(load_unreachable(self.root), {})
+
+    def test_load_unreachable(self):
+        self.unreachable({"unreachable": {"swap": "no Lingo form"}})
+        self.assertEqual(load_unreachable(self.root), {"swap": "no Lingo form"})
+
+    def test_load_unreachable_bad_shape(self):
+        for data in ([], {}, {"unreachable": []}, {"unreachable": {"swap": 1}},
+                     {"unreachable": {"swap": ""}}):
+            self.unreachable(data)
+            with self.assertRaises(ValueError, msg=str(data)):
+                load_unreachable(self.root)
+        (self.root / "opcodes.json").write_text("{")
+        with self.assertRaises(ValueError):
+            load_unreachable(self.root)
+
+    def test_unreachable_not_a_gap(self):
+        self.lasm("m.lasm", b"on x\n  [  0] ret\n")
+        self.unreachable({"unreachable": {"swap": "no Lingo form"}})
+        result = self.run_cli(["ret", "swap"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.splitlines(),
+                         ["unreachable swap: no Lingo form",
+                          "2 opcodes, 1 seen, 1 unreachable"])
+
+    def test_seen_unreachable(self):
+        self.lasm("m.lasm", b"on x\n  [  0] swap\n  [  1] ret\n")
+        self.unreachable({"unreachable": {"swap": "no Lingo form"}})
+        result = self.run_cli(["ret", "swap"])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("seen-unreachable swap", result.stdout.splitlines())
+
+    def test_unknown_unreachable(self):
+        self.lasm("m.lasm", b"on x\n  [  0] ret\n")
+        self.unreachable({"unreachable": {"nosuch": "no Lingo form"}})
+        result = self.run_cli(["ret"])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("unknown-unreachable nosuch", result.stdout.splitlines())
+
+    def test_bad_opcodes_json(self):
+        self.lasm("m.lasm", b"on x\n  [  0] ret\n")
+        self.unreachable({"unreachable": {"swap": ""}})
+        result = self.run_cli(["ret", "swap"])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("opcodes.json", result.stdout)
 
     def test_cli_no_lasm(self):
         result = self.run_cli(["ret"])

@@ -7,6 +7,7 @@ to one name whatever their operand width, so widths aren't distinguished.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Dict, List
@@ -38,3 +39,28 @@ def scan_lasm(root: Path) -> Dict[str, List[Path]]:
         for name in set(_INSTRUCTION.findall(text)):
             found.setdefault(name, set()).add(path)
     return {name: sorted(paths) for name, paths in found.items()}
+
+
+def load_unreachable(root: Path) -> Dict[str, str]:
+    """Reads <root>/opcodes.json: the opcodes no compiler output produces.
+
+    The file is {"unreachable": {"<name>": "<reason>"}}. Returns {} when it
+    is absent, and raises ValueError when it isn't that shape or a reason
+    is empty.
+    """
+    path = Path(root) / "opcodes.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError("%s: %s" % (path, e)) from e
+    listed = data.get("unreachable") if isinstance(data, dict) else None
+    if not isinstance(listed, dict):
+        raise ValueError('%s: expected {"unreachable": {name: reason}}' % path)
+    for name, reason in listed.items():
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("%s: %s needs a reason" % (path, name))
+    return dict(listed)

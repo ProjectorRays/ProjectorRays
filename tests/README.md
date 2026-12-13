@@ -117,7 +117,11 @@ The inventory only measures what it lists. `opcode_coverage.py` measures the cor
 tests/opcode_coverage.py [--root DIR] [--names FILE]
 ```
 
-`--root` defaults to `tests/data` and `--names` to `src/lingodec/names.cpp`. It prints `unseen <name>` for each opcode no dump uses, `unknown <name> in <file>` for each instruction name that isn't a known opcode (the decompiler prints `unk<hex>` for those), then `<n> opcodes, <n> seen`. It exits 0 when every opcode is seen and none is unknown, 1 otherwise, and 2 when the `.lasm` files hold no instructions (or there are none) or the names can't be read. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one.
+`--root` defaults to `tests/data` and `--names` to `src/lingodec/names.cpp`. It prints `unseen <name>` for each opcode no dump uses, `unknown <name> in <file>` for each instruction name that isn't a known opcode (the decompiler prints `unk<hex>` for those), then `<n> opcodes, <n> seen, <n> unreachable`.
+
+Some opcodes no compiler output produces. The corpus lists them in `opcodes.json`, each with the evidence for it: `{"unreachable": {"<name>": "<reason>"}}`. A listed opcode prints `unreachable <name>: <reason>` instead of `unseen`, and isn't a gap. A listed name that isn't an opcode prints `unknown-unreachable <name>`, and a listed opcode that some dump uses prints `seen-unreachable <name>`, since the list is then stale.
+
+It exits 0 when every opcode is seen or listed and nothing is unknown or stale, 1 otherwise, and 2 when the `.lasm` files hold no instructions (or there are none), the names can't be read, or `opcodes.json` isn't that shape or has an empty reason. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one.
 
 ## Line coverage
 
