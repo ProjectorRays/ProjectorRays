@@ -148,7 +148,7 @@ int32_t ReadStream::readInt32() {
 
 double ReadStream::readDouble() {
 	size_t p = _pos;
-	_pos += 4;
+	_pos += 8;
 	if (pastEOF()) {
 		throw std::runtime_error("ReadStream::readDouble: Read past end of stream!");
 	}
