@@ -121,7 +121,7 @@ tests/opcode_coverage.py [--root DIR] [--names FILE]
 
 Some opcodes no compiler output produces. The corpus lists them in `opcodes.json`, each with the evidence for it: `{"unreachable": {"<name>": "<reason>"}}`. A listed opcode prints `unreachable <name>: <reason>` instead of `unseen`, and isn't a gap. A listed name that isn't an opcode prints `unknown-unreachable <name>`, and a listed opcode that some dump uses prints `seen-unreachable <name>`, since the list is then stale.
 
-It exits 0 when every opcode is seen or listed and nothing is unknown or stale, 1 otherwise, and 2 when the `.lasm` files hold no instructions (or there are none), the names can't be read, or `opcodes.json` isn't that shape or has an empty reason. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one.
+It exits 0 when every opcode is seen or listed and nothing is unknown or stale, 1 otherwise, and 2 when the `.lasm` files hold no instructions (or there are none), the names can't be read, or `opcodes.json` isn't that shape or has an empty reason. Opcodes are matched by name, as the dumps print them, so the 8-, 16- and 32-bit operand forms of an opcode count as one. CTest runs it as `opcode-coverage` on a corpus that has an `opcodes.json`, so a case that stops producing an opcode, or a new opcode no case produces, fails the suite.
 
 ## Line coverage
 

@@ -62,5 +62,11 @@ if(PROJECTORRAYS_TEST_CORPUS)
 			COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/coverage.py" --check-format --root "${PROJECTORRAYS_TEST_CORPUS}"
 		)
 	endif()
+	# Only a corpus that lists its unreachable opcodes is meant to reach every opcode.
+	if(EXISTS "${PROJECTORRAYS_TEST_CORPUS}/opcodes.json")
+		add_test(NAME opcode-coverage
+			COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/opcode_coverage.py" --root "${PROJECTORRAYS_TEST_CORPUS}"
+		)
+	endif()
 	add_input_tests("${PROJECTORRAYS_TEST_CORPUS}")
 endif()
