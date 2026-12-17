@@ -1551,6 +1551,16 @@ class GenerateTests(unittest.TestCase):
         self.assertIn("stale constants-d5-d6_5", out[1])
         self.assertEqual(out[-1], "1 cases, 1 changed")
 
+    def test_generate_cases_default_max_members(self):
+        self.entries = []
+        for i in range(151):
+            self.add_entry("C%03d" % i)
+        r = self.run_cli()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.members("constants-d4-d12")), 150)
+        self.assertEqual(len(self.members("constants-d4-d12-2")), 1)
+        self.assertEqual(r.stdout.splitlines()[-1], "2 cases, 2 changed")
+
     def test_cli_keeps_member_numbers(self):
         self.add_entry("TAB")
         self.run_cli()

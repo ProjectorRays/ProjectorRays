@@ -17,8 +17,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=HERE / "data",
                         help="folder containing inventory/ and cases/ (default: tests/data)")
-    parser.add_argument("--max-members", type=int, default=40,
-                        help="most members per generated case (default: 40)")
+    parser.add_argument("--max-members", type=int, default=150,
+                        help="most members per generated case (default: 150)")
     args = parser.parse_args(argv)
     if args.max_members < 1:
         parser.error("--max-members must be at least 1")
