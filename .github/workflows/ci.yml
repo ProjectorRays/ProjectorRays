@@ -13,17 +13,17 @@ jobs:
       - name: Set up MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-boost
-            mingw-w64-x86_64-mpg123
-            mingw-w64-x86_64-python
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-mpg123
+            mingw-w64-ucrt-x86_64-python
       - name: Checkout ProjectorRays
         uses: actions/checkout@v5
         with:
@@ -54,7 +54,7 @@ jobs:
           # with Windows. Add to this list only for genuine system DLLs.
           dlls=$(objdump -p build/projectorrays.exe | sed -n 's/^\s*DLL Name: //p')
           echo "$dlls"
-          bad=$(echo "$dlls" | grep -viE '^(kernel32|msvcrt|shlwapi|advapi32|user32|shell32|ole32|ws2_32)\.dll$|^api-ms-win-' || true)
+          bad=$(echo "$dlls" | grep -viE '^(kernel32|shlwapi|advapi32|user32|shell32|ole32|ws2_32)\.dll$|^api-ms-win-' || true)
           if [ -n "$bad" ]; then
             echo "::error::projectorrays.exe depends on non-system DLLs: $(echo $bad)"
             exit 1
