@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <system_error>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -21,6 +22,16 @@ namespace fs = std::filesystem;
 #include "io/fileio.h"
 
 using namespace Director;
+
+bool createOutputDirectory(const fs::path &path) {
+	std::error_code error;
+	fs::create_directories(path, error);
+	if (error) {
+		Common::warning(boost::format("Could not create output directory %s: %s") % path % error.message());
+		return false;
+	}
+	return true;
+}
 
 bool processFile(fs::path input, IO::Options &options, bool outputIsDirectory) {
 	std::vector<uint8_t> buf;
@@ -146,8 +157,8 @@ int main(int argc, char *argv[]) {
 					Common::warning(boost::format("Output must be a directory when input is a directory!"));
 					return EXIT_FAILURE;
 				}
-			} else {
-				fs::create_directory(output);
+			} else if (!createOutputDirectory(output)) {
+				return EXIT_FAILURE;
 			}
 		}
 		for (const fs::directory_entry &dirEntry : fs::directory_iterator(input)) {
@@ -173,13 +184,14 @@ int main(int argc, char *argv[]) {
 			if (fs::is_directory(output)) {
 				outputIsDirectory = true;
 			} else if (options.hasDumpOptions()) {
-				if (!fs::exists(output)) {
-					fs::create_directory(output);
-					outputIsDirectory = true;
-				} else {
+				if (fs::exists(output)) {
 					Common::warning(boost::format("Output must be a directory when a --dump- option is used!"));
 					return EXIT_FAILURE;
 				}
+				if (!createOutputDirectory(output)) {
+					return EXIT_FAILURE;
+				}
+				outputIsDirectory = true;
 			}
 		}
 		if (!processFile(input, options, outputIsDirectory))
