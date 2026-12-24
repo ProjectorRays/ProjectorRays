@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 # The version here is the single source of truth. CI checks that release
 # tags (vX.Y.Z) match it. After a release, bump it to the next version.
-project(ProjectorRays VERSION 0.2.1 LANGUAGES CXX)
+project(ProjectorRays VERSION 0.3.0 LANGUAGES CXX)
 
 option(PROJECTORRAYS_RELEASE "Build an official release (version string without -pre-<sha>)" OFF)
 option(PROJECTORRAYS_ASAN "Build with AddressSanitizer" OFF)

@@ -22,9 +22,9 @@ ProjectorRays takes a movie/cast file, or a directory containing multiple of the
 
 Windows builds are available on the [releases page](https://github.com/ProjectorRays/ProjectorRays/releases).
 
-To use it, drag and drop a movie/cast file (or a folder containing multiple of them) onto projectorrays-0.2.0.exe.
+To use it, drag and drop a movie/cast file (or a folder containing multiple of them) onto projectorrays-0.3.0.exe.
 
-To use ProjectorRays on the command line, run `projectorrays-0.2.0.exe decompile <input path>`.
+To use ProjectorRays on the command line, run `projectorrays-0.3.0.exe decompile <input path>`.
 
 ### *nix
 
