@@ -4,6 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -105,6 +106,14 @@ bool decodeMP3(
 	int outputChannels, outputEncoding;
 	err = mpg123_getformat(mh, &outputSampleRate, &outputChannels, &outputEncoding);
 	CHECK_ERR("mpg123_getformat");
+	if (err == MPG123_DONE) {
+		Common::warning(boost::format("Chunk %d: No MP3 data, writing silence") % chunkID);
+		uint8_t silence = (hdrSampleSize == 8) ? 0x80 : 0; // 8-bit samples are unsigned
+		std::fill(out.data() + out.pos(), out.data() + out.size(), silence);
+		mpg123_close(mh);
+		mpg123_delete(mh);
+		return true;
+	}
 
 	if (outputSampleRate != hdrSampleRate) {
 		Common::warning(boost::format("Output sample rate (%ld) doesn't match header sample rate (%d)!")
