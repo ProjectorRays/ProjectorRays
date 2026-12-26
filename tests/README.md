@@ -29,7 +29,7 @@ Each member has a `type`: `movie` (movie script), `behavior` (behavior; a score 
 
 A member may have a `canonical` text file, the expected decompiler output when the source spells something differently but compiles identically, or when correct output differs by Director version (for example `cast` before Director 5 and `member` from Director 5). It is either a file name, or an object mapping a version to a file name, which applies from that version up to the next key (for versions before the first key the `source` is used). Every named file must exist under `source/<syntax>/<cast>/` for each syntax.
 
-Cast and member names in `case.json` must be printable ASCII without characters forbidden in Windows file names, because the decompiler writes them as raw bytes into file names. Non-ASCII bytes would give different dumps on Windows and Linux, and may make the Windows build fail, since it decodes file names as UTF-8.
+Cast and member names in `case.json` must be printable ASCII without characters forbidden in Windows file names, because the decompiler puts them into file names. Bytes that aren't valid UTF-8 are written there in hex (`%8E`), so a non-ASCII name would give different dumps by Director version.
 
 ## Variant names
 
